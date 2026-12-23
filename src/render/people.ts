@@ -357,6 +357,19 @@ function drawHead(c: Ctx, look: Look, blink = false) {
     for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(-11.5 + i * 5.5, -9, 1.8, 0, 7); c.fillStyle = INK; c.fill(); }
     c.fillStyle = '#d8402b'; c.fillRect(10, -12.2, 1.6, 6.4);
   }
+  if (look.disease === 'bissverlust') {
+    // Tuch um Kinn und Kopf, oben verknotet, dazu eine dicke Backe
+    c.beginPath(); c.arc(-6.5, 5.5, 5, 0, 7); outlined(c, look.skin, 1.2);
+    c.beginPath(); c.arc(-4.5, 5, 4.4, 0, 7); c.fillStyle = look.skin; c.fill();
+    c.fillStyle = 'rgba(216,64,43,.35)'; c.beginPath(); c.arc(-6.5, 5.5, 2.6, 0, 7); c.fill();
+    c.beginPath(); c.moveTo(-6, -13.5); c.lineTo(-1.5, -13.5); c.quadraticCurveTo(-7, -3, -3.6, 12.4); c.lineTo(-8, 11.4); c.quadraticCurveTo(-11, -3, -6, -13.5); c.closePath();
+    outlined(c, '#fffaf0', 1.1);
+    for (const s of [-1, 1]) {
+      c.beginPath(); c.moveTo(-3.8, -14); c.quadraticCurveTo(-3.8 + s * 6, -24, -3.8 + s * 10, -17); c.quadraticCurveTo(-3.8 + s * 8, -12.5, -3.8, -14); c.closePath();
+      outlined(c, '#fffaf0', 1.1);
+    }
+    c.beginPath(); c.arc(-3.8, -14, 2.1, 0, 7); outlined(c, '#c9d8e6', 1);
+  }
   if (look.disease === 'funkloch') {
     // Zimmerantenne, gut gemeint
     c.strokeStyle = INK; c.lineWidth = 2;
@@ -457,6 +470,12 @@ function drawFace(c: Ctx, look: Look, blink: boolean) {
     c.beginPath(); c.moveTo(-3.6, -3.6); c.lineTo(1, -2); c.moveTo(9.4, -3.6); c.lineTo(5, -2); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke();
     return;
   }
+  if (look.disease === 'bissverlust') {
+    // offener Mund mit dem letzten verbliebenen Zahn
+    c.beginPath(); c.ellipse(4, 6.3, 4, 2.9, 0, 0, 7); outlined(c, '#6e2a2a', 1);
+    pill(c, 4.6, 3.8, 2, 2.6, .5, '#fffdf4');
+    return;
+  }
   c.beginPath();
   if (look.disease === 'funkloch') {
     c.setLineDash([1.6, 2]); c.moveTo(-1, 6.5); c.lineTo(8, 6.5);
@@ -497,7 +516,13 @@ export class PeopleAtlas {
     const heads = looks.filter(([key]) => key.startsWith('p-ok-0')).flatMap(([, look], v) =>
       (['proud', 'shock', 'plain'] as Face[]).map(face => ({ face, look, v })));
     const posesOf = (look: Look): readonly Pose[] => (look.role === 'janitor' ? [...POSES, ...SWEEPING] : POSES);
-    const rows = Math.ceil((looks.reduce((sum, [, look]) => sum + posesOf(look).length, 0) + heads.length) / COLS);
+    // Bilder, die gleich aussähen oder nie vorkommen, teilen sich eine Zelle. Sonst sprengt der Atlas 4096 Pixel, mehr können manche Handys nicht.
+    const twinOf = (look: Look, pose: Pose): Pose | null => {
+      if (look.headless) return pose === 'blink' ? 'stand' : pose === 'sitBlink' ? 'sit' : null;
+      if (look.role || look.suit || look.disease) return null;
+      return pose === 'sit' ? 'stand' : pose === 'sitBlink' ? 'blink' : null;
+    };
+    const rows = Math.ceil((looks.reduce((sum, [, look]) => sum + posesOf(look).filter(p => !twinOf(look, p)).length, 0) + heads.length) / COLS);
     canvas.width = COLS * CELL_W * SCALE;
     canvas.height = rows * CELL_H * SCALE;
     const c = canvas.getContext('2d')!;
@@ -514,7 +539,11 @@ export class PeopleAtlas {
       this.textures.set(key, new Texture({ source: sheet.source, frame: new Rectangle(x, y, CELL_W * SCALE, CELL_H * SCALE) }));
       spots.set(key, { x, y });
     };
-    for (const [key, look] of looks) for (const pose of posesOf(look)) cell(`${key}-${pose}`, () => drawPerson(c, look, pose));
+    for (const [key, look] of looks) for (const pose of posesOf(look)) if (!twinOf(look, pose)) cell(`${key}-${pose}`, () => drawPerson(c, look, pose));
+    for (const [key, look] of looks) for (const pose of posesOf(look)) {
+      const twin = twinOf(look, pose);
+      if (twin) this.textures.set(`${key}-${pose}`, this.textures.get(`${key}-${twin}`)!);
+    }
     for (const { face, look, v } of heads) {
       cell(`head-${face}-${v}`, () => {
         if (face !== 'plain') return drawBalloon(c, look, face === 'shock');

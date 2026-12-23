@@ -67,7 +67,7 @@ export function wallSegment(s: Segment, color: number): Graphics {
 // ---------- Böden ----------
 type Pattern = 'tiles' | 'check' | 'sheet' | 'rings' | 'rug' | 'stripes' | 'planks';
 const FLOOR: Partial<Record<RoomType, Pattern>> = {
-  gp: 'tiles', caffeine: 'check', unformat: 'sheet', antenna: 'rings', ego: 'rug', studio: 'stripes', deadline: 'planks', lostfound: 'tiles', lounge: 'planks',
+  gp: 'tiles', caffeine: 'check', unformat: 'sheet', antenna: 'rings', ego: 'rug', studio: 'stripes', deadline: 'planks', lostfound: 'tiles', teeth: 'check', lounge: 'planks',
 };
 
 /** Jeder Raum bekommt seinen eigenen Bodenbelag */
@@ -224,6 +224,19 @@ const ART = {
       g.rect(x, y, 5, 6).fill(c).circle(x + 2.5, y + 0.8, 0.9).fill(0xc8452f);
     }
   },
+  tooth(g) {
+    paper(g, 22, 24, 0xdff0ee);
+    g.moveTo(5, 8).quadraticCurveTo(5, 3.5, 8.5, 4).quadraticCurveTo(11, 5.4, 13.5, 4).quadraticCurveTo(17, 3.5, 17, 8).quadraticCurveTo(17, 12, 15, 18)
+      .quadraticCurveTo(13.5, 20, 13, 15).quadraticCurveTo(11, 11.5, 9, 15).quadraticCurveTo(8.5, 20, 7, 18).quadraticCurveTo(5, 12, 5, 8).closePath().fill(0xffffff).stroke({ width: 1.2, color: INK, join: 'round' });
+  },
+  prices(g) {
+    // unten billig und wackelig, oben mit Krone
+    paper(g);
+    [3, 9, 15].forEach((y, i) => {
+      g.rect(3, y, 5, 4.4).fill([0xf2c230, 0xffffff, 0xe58a93][i]).stroke({ width: 0.8, color: INK });
+      for (let k = 0; k < 3 - i; k++) g.circle(12 + k * 3.2, y + 2.2, 1.2).fill(0xc8452f);
+    });
+  },
   rules(g) { paper(g, 18, 24); g.rect(3, 3, 12, 2.2).fill(0x1f5c57); rows(g, 8, 5); },
 } satisfies Record<string, Art>;
 
@@ -231,7 +244,7 @@ const ART = {
 const DECOR: Partial<Record<RoomType, (keyof typeof ART)[]>> = {
   gp: ['eyes', 'diploma', 'bones', 'clock'], caffeine: ['menu', 'clock', 'rules'], unformat: ['chart', 'rules', 'eyes', 'chart'], antenna: ['signal', 'rules', 'clock'],
   ego: ['mirror', 'portrait', 'mirror'], studio: ['foam', 'record', 'foam', 'foam'], deadline: ['reminder', 'calendar', 'clock', 'reminder'],
-  lostfound: ['hooks', 'wanted', 'rules', 'hooks'], lounge: ['pinboard', 'clock', 'rules'],
+  lostfound: ['hooks', 'wanted', 'rules', 'hooks'], teeth: ['tooth', 'prices', 'mirror', 'tooth'], lounge: ['pinboard', 'clock', 'rules'],
 };
 
 /** Hängt Bilder an freie Wandstücke, perspektivisch geschert */

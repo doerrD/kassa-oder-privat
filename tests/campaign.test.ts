@@ -18,6 +18,7 @@ const PLAN: Plan[] = [
   ['studio', { x: 1, y: 7, w: 3, h: 3 }, { x: 2, y: 9, dir: 2 }],
   ['deadline', { x: 5, y: 7, w: 3, h: 3 }, { x: 6, y: 9, dir: 2 }],
   ['lostfound', { x: 22, y: 8, w: 4, h: 3 }, { x: 23, y: 10, dir: 2 }],
+  ['teeth', { x: 1, y: 13, w: 4, h: 3 }, { x: 4, y: 14, dir: 1 }],
   ['lounge', { x: 22, y: 2, w: 3, h: 3 }, { x: 23, y: 4, dir: 2 }],
 ];
 const SECOND_GP: Plan = ['gp', { x: 1, y: 2, w: 3, h: 3 }, { x: 2, y: 4, dir: 2 }];

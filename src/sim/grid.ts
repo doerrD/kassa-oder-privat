@@ -14,7 +14,7 @@ export interface Rect { x: number; y: number; w: number; h: number }
 /** Innenfeld der Tür und Richtung nach außen */
 export interface Door { x: number; y: number; dir: number }
 export interface Placement { type: RoomType; rect: Rect; door: Door | null }
-export type FurnitureKind = 'counter' | 'chair' | 'desk' | 'pump' | 'scanner' | 'dish' | 'plant' | 'sofa' | 'kitchen' | 'studio' | 'clock' | 'drawers' | 'egopump';
+export type FurnitureKind = 'counter' | 'chair' | 'desk' | 'pump' | 'scanner' | 'dish' | 'plant' | 'sofa' | 'kitchen' | 'studio' | 'clock' | 'drawers' | 'egopump' | 'denture';
 export interface Furniture { kind: FurnitureKind; x: number; y: number }
 export interface Layout {
   furniture: Furniture[];
@@ -27,7 +27,7 @@ export const idx = (x: number, y: number) => y * W + x;
 
 const MACHINE: Partial<Record<RoomType, FurnitureKind>> = {
   gp: 'desk', caffeine: 'pump', unformat: 'scanner', antenna: 'dish',
-  ego: 'egopump', studio: 'studio', deadline: 'clock', lostfound: 'drawers',
+  ego: 'egopump', studio: 'studio', deadline: 'clock', lostfound: 'drawers', teeth: 'denture',
 };
 
 export function layoutRoom(type: RoomType, r: Rect): Layout {

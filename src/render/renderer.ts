@@ -4,7 +4,7 @@ import { BUILD_H, DIRS, H, W, type Door, type Rect } from '../sim/grid';
 import { TICK, ticketOf, type Agent, type Patient, type Room, type Staff, type SimEvent, type Simulation } from '../sim/simulation';
 import { CELL_H, FOOT_Y, NECK_UP, NECK_Y, PeopleAtlas, type Face, type Pose } from './people';
 import { HALF_H, HALF_W, INK, isoX, isoY, noise, quad } from './iso';
-import { drawBin, drawGhost, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
+import { drawBin, drawDenture, drawGhost, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
 import { drawFixtures, drawGround, drawRooms } from './scenery';
 
 export type Selection = { kind: 'patient' | 'staff' | 'room' | 'inspector' | 'bin'; id: number } | null;
@@ -50,6 +50,8 @@ function egoTreatment(f: number): HeadPose {
   return { face: 'plain', size: SHRUNK + ((1 - SHRUNK) * (step + swell)) / EGO_PUMPS, dx: 0, dy: 0, tilt: Math.sin(t * Math.PI) * 0.12 };
 }
 
+/** Flugzeit von Weggeworfenem und Ausgeniestem in Sekunden */
+const FLIGHT = 0.5;
 const FLOATER_LIFE = 1.6;
 const MAX_FLOATERS = 24;
 
@@ -83,6 +85,8 @@ export class Renderer {
   private bins = new Map<number, Sprite>();
   private signs: Sprite[] = [];
   private flying: Flying[] = [];
+  /** Zähne, die gerade erst ausgeniest wurden und noch fliegen */
+  private sneezed = new Set<number>();
   private fixtures: Container[] = [];
   private traffic: { sprite: Graphics; offset: number; speed: number }[] = [];
   private scenery: Container[] = [];
@@ -222,6 +226,7 @@ export class Renderer {
     this.litter.clear();
     for (const s of this.bins.values()) s.destroy();
     this.bins.clear();
+    this.sneezed.clear();
     for (const f of this.flying) f.sprite.destroy();
     this.flying = [];
   }
@@ -292,14 +297,22 @@ export class Renderer {
         const sprite = new Sprite(this.litterTextures[l.kind]);
         sprite.scale.x = l.id % 2 ? 1 : -1;
         this.dirt.addChild(sprite);
-        d = { sprite, x: isoX(x, y), y: isoY(x, y), age: 0 };
+        // ausgenieste Zähne fliegen erst noch, geladene liegen schon
+        d = { sprite, x: isoX(x, y), y: isoY(x, y), age: l.kind !== 'denture' ? 0 : this.sneezed.delete(l.id) ? -FLIGHT : 1 };
         this.litter.set(l.id, d);
       }
       // fällt aus der Hand und hüpft einmal nach
       d.age += dt;
       const t = d.age / 0.32;
       const up = t < 1 ? 24 * (1 - t * t) : t < 1.7 ? Math.sin(((t - 1) / 0.7) * Math.PI) * 4 : 0;
+      d.sprite.visible = d.age >= 0;
       d.sprite.position.set(d.x, d.y - up);
+      if (l.kind === 'denture' && d.age > 0.6) {
+        // klappert in Schüben über den Boden
+        const beat = (this.time + l.id) % 1.6 < 0.8 ? Math.abs(Math.sin(this.time * 16)) : 0;
+        d.sprite.y -= beat * 5;
+        d.sprite.rotation = beat * Math.sin(this.time * 8) * 0.25;
+      }
     }
     for (const [id, d] of this.litter) {
       if (present.has(id)) continue;
@@ -345,7 +358,7 @@ export class Renderer {
     for (let i = sim.wet.length; i < this.signs.length; i++) this.signs[i].visible = false;
 
     this.flying = this.flying.filter(f => {
-      f.t += dt / 0.5;
+      f.t += dt / FLIGHT;
       if (f.t >= 1) {
         f.sprite.destroy();
         return false;
@@ -363,6 +376,16 @@ export class Renderer {
     const sprite = new Sprite(this.litterTextures[e.kind]);
     this.overlay.addChildAt(sprite, 0);
     this.flying.push({ sprite, x: isoX(e.x, e.y), y: isoY(e.x, e.y) - 22, tx: isoX(bx, by), ty: isoY(bx, by) - 22, t: 0 });
+  }
+
+  sneeze(sim: Simulation, e: Extract<SimEvent, { type: 'sneeze' }>) {
+    const l = sim.litter.find(o => o.id === e.litter);
+    if (!l) return;
+    const [x, y] = [(l.tile % W) + l.ox, ((l.tile / W) | 0) + l.oy];
+    const sprite = new Sprite(this.litterTextures.denture);
+    this.overlay.addChildAt(sprite, 0);
+    this.sneezed.add(l.id);
+    this.flying.push({ sprite, x: isoX(e.x, e.y), y: isoY(e.x, e.y) - 38, tx: isoX(x, y), ty: isoY(x, y), t: 0 });
   }
 
   // ---------- Straße ----------
@@ -421,6 +444,9 @@ export class Renderer {
           const [px, py] = [x - 8 + i * 11 + Math.sin(k * 5 + i) * 7, y - 34 - Math.sin(k * Math.PI) * 34];
           g.rect(px - 4, py - 5, 8, 10).fill({ color: [0xfffaf0, 0xf6e27a, 0xbfd6d4][i], alpha: Math.min(1, (1 - k) * 3) }).stroke({ width: 1, color: INK, alpha: Math.min(1, (1 - k) * 3) });
         }
+      } else if (r.type === 'teeth') {
+        // das Mustergebiss führt vor, wie es ginge
+        drawDenture(g, x + 1, y - 20, 1.35, 1.5 + Math.abs(Math.sin(t * 9)) * 5);
       } else if (r.type === 'gp' && f > 0.15) {
         // „Hm.“
         const [bx, by] = [isoX(r.rect.x, r.rect.y) - 21, isoY(r.rect.x, r.rect.y) - 60];
@@ -430,9 +456,11 @@ export class Renderer {
     }
     if (sim.patients.size > 150) return;
     for (const p of sim.patients.values()) {
-      if (p.state !== 'queue') continue;
       const v = this.views.get(p.id);
       if (!v) continue;
+      if (p.teeth === 'fixed') this.sparkle(v.body.x + v.flip * 4, v.body.y - 37, (t * 0.9 + p.id * 0.31) % 1);
+      if (p.lostTeeth && p.slip <= 0) this.question(v.body.x + 14, v.body.y - 60 + Math.sin(t * 5) * 2);
+      if (p.state !== 'queue') continue;
       if (p.disease === 'ohrwurm') this.note(v.body.x + 15, v.body.y - 42, (t * 0.5 + p.id * 0.37) % 1, p.id);
       else if (p.disease === 'montagitis' && p.seat >= 0 && p.tile === p.seat && p.next < 0) {
         const k = (t * 0.35 + p.id * 0.29) % 1;
@@ -441,6 +469,23 @@ export class Renderer {
       }
     }
   }
+  /** Zahnpastawerbung, k von 0 bis 1 */
+  private sparkle(x: number, y: number, k: number) {
+    const r = Math.sin(Math.min(1, k * 2) * Math.PI) * 13;
+    if (r < 1) return;
+    const star = Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2 + k;
+      return [x + Math.cos(a) * r * (i % 2 ? 0.22 : 1), y + Math.sin(a) * r * (i % 2 ? 0.22 : 1)];
+    }).flat();
+    this.bars.poly(star).fill(0xffffff).stroke({ width: 1.2, color: 0xf2c230, join: 'round' });
+  }
+  private question(x: number, y: number) {
+    this.bars.circle(x, y, 9).fill(0xfffaf0).stroke({ width: 1.4, color: INK });
+    this.bars.moveTo(x - 3, y - 2.5).quadraticCurveTo(x - 2.5, y - 5.5, x + 0.3, y - 5.3).quadraticCurveTo(x + 3.6, y - 4.8, x + 2.8, y - 2)
+      .quadraticCurveTo(x + 2, y - 0.4, x, y + 0.6).lineTo(x, y + 1.8).stroke({ width: 1.8, color: 0xa8432c, cap: 'round' });
+    this.bars.circle(x, y + 4.8, 1.2).fill(0xa8432c);
+  }
+
   /** aufsteigende Musiknote, k von 0 bis 1 */
   private note(x: number, y: number, k: number, n: number) {
     const [nx, ny, alpha] = [x + Math.sin(k * 6 + n) * 5 + k * 5, y - k * 26, Math.sin(k * Math.PI)];

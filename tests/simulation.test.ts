@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCE, DISEASES, ROOMS } from '../src/sim/content';
+import { BALANCE, DENTURE_QUIPS, DISEASES, lisp, ROOMS } from '../src/sim/content';
 import { allReachable, EXIT, Grid, idx, SPAWN } from '../src/sim/grid';
 import { furnishedClinic, stressClinic } from '../src/sim/presets';
 import { Simulation, type QuarterReport } from '../src/sim/simulation';
@@ -63,6 +63,7 @@ const EXTRA = [
   ['studio', { x: 1, y: 7, w: 3, h: 3 }, { x: 2, y: 9, dir: 2 }],
   ['deadline', { x: 5, y: 7, w: 3, h: 3 }, { x: 6, y: 9, dir: 2 }],
   ['lostfound', { x: 22, y: 8, w: 4, h: 3 }, { x: 23, y: 10, dir: 2 }],
+  ['teeth', { x: 1, y: 13, w: 4, h: 3 }, { x: 4, y: 14, dir: 1 }],
 ] as const;
 
 describe('Betrieb', () => {
@@ -500,6 +501,80 @@ describe('Betrieb', () => {
     const cues = sim.events.flatMap(e => (e.type === 'cue' ? [e.cue] : []));
     expect(cues).toEqual(['pop', 'pump', 'pump', 'pump', 'pump', 'plop']);
     expect(sim.patients.has(p.id)).toBe(false);
+  });
+
+  describe('Beißerei', () => {
+    /** frisch behandelt und auf dem Heimweg */
+    const treated = (props: { isPrivate?: boolean; mode?: 'kassa' | 'wahl' }, seed = 1) => {
+      const sim = furnishedClinic(seed);
+      const [type, rect, door] = EXTRA[4];
+      expect(sim.build(type, rect, door).ok).toBe(true);
+      const room = sim.rooms.find(r => r.type === 'teeth')!;
+      sim.setMode(room.id, props.mode ?? 'kassa');
+      const [p] = waiting(sim, { isPrivate: !!props.isPrivate, urgency: 1, willPay: true });
+      sim.queues.gp = [];
+      Object.assign(p, { disease: 'bissverlust', x: 2, y: 14, px: 2, py: 14, tile: idx(2, 14) });
+      sim['leave'](p, 'cured', '');
+      sim['fitTeeth'](p, room);
+      return { sim, p };
+    };
+
+    it('gibt auf Kassa Herausnehmbares und sonst Festsitzendes', () => {
+      expect(treated({}).p.teeth).toBe('loose');
+      for (const props of [{ mode: 'wahl' }, { isPrivate: true }] as const) {
+        const { p } = treated(props);
+        expect(p.teeth).toBe('fixed');
+        expect(p.sneezeIn).toBe(0);
+      }
+    });
+
+    it('verlangt eine Bewilligung und listet sie bei den offenen Anträgen', () => {
+      const { sim } = treated({});
+      const [p] = waiting(sim, { isPrivate: false, urgency: 1 });
+      sim.queues.gp = [];
+      Object.assign(p, { disease: 'bissverlust', need: 'teeth', diagnosed: true, approval: 'pending', approvalIn: 20 });
+      sim.queues.teeth.push(p.id);
+      run(sim, 5);
+      expect(p.state).toBe('queue');
+      expect(sim.pendingApprovals()).toEqual([p]);
+    });
+
+    it('lässt ausgenieste Zähne suchen und wiederfinden, auch nach dem Laden', () => {
+      for (let seed = 1; seed <= 8; seed++) {
+        const { sim, p } = treated({}, seed);
+        for (const s of [...sim.staff.values()]) sim.fire(s.id);
+        p.sneezeIn = 1;
+        run(sim, 4);
+        expect(p.lostTeeth).toBeGreaterThan(0);
+        expect(sim.litter.map(l => [l.id, l.kind])).toEqual([[p.lostTeeth, 'denture']]);
+        const copy = Simulation.load(structuredClone(sim.save()));
+        for (const s of [sim, copy]) {
+          const q = s.patients.get(p.id)!;
+          run(s, 8);
+          expect(s.litter).toEqual([]);
+          expect(q.thought).toBe(DENTURE_QUIPS.found);
+          run(s, 20);
+          expect(s.patients.has(p.id)).toBe(false);
+        }
+      }
+    });
+
+    it('schickt ohne Zähne heim, wenn sie weggekehrt oder verbaut wurden', () => {
+      const { sim, p } = treated({});
+      p.sneezeIn = 1;
+      run(sim, 4);
+      const reputation = sim.reputation;
+      sim.litter = [];
+      sim.tick();
+      expect(p.thought).toBe(DENTURE_QUIPS.lost);
+      expect(sim.reputation).toBe(reputation - BALANCE.toothReputation);
+      run(sim, 20);
+      expect(sim.patients.has(p.id)).toBe(false);
+    });
+
+    it('macht Sprache ohne Zähne schwer verständlich', () => {
+      expect(lisp('Schöne Zähne sind Luxus.')).toBe('Föne Fähne find Luxuf.');
+    });
   });
 
   /** eingerichtete Klinik ohne Hausmeister und Mülleimer */

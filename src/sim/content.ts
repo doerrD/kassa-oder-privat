@@ -1,8 +1,8 @@
 /** Alle Spielinhalte und Balancing-Werte. Wer Witze oder Preise ändern will, ist hier richtig. */
 
-export type RoomType = 'reception' | 'waiting' | 'gp' | 'caffeine' | 'unformat' | 'antenna' | 'ego' | 'studio' | 'deadline' | 'lostfound' | 'lounge';
+export type RoomType = 'reception' | 'waiting' | 'gp' | 'caffeine' | 'unformat' | 'antenna' | 'ego' | 'studio' | 'deadline' | 'lostfound' | 'teeth' | 'lounge';
 export type Role = 'doctor' | 'nurse' | 'receptionist' | 'janitor';
-export type DiseaseId = 'montagitis' | 'tabellenblick' | 'funkloch' | 'egoblaehung' | 'ohrwurm' | 'aufschieberitis' | 'passwortschwund';
+export type DiseaseId = 'montagitis' | 'tabellenblick' | 'funkloch' | 'egoblaehung' | 'ohrwurm' | 'aufschieberitis' | 'passwortschwund' | 'bissverlust';
 
 export interface RoomDef {
   name: string;
@@ -22,6 +22,8 @@ export interface RoomDef {
   /** Behandlungsdauer in Spielsekunden */
   duration: number;
   color: number;
+  /** was die Verrechnung hier bedeutet, falls mehr als nur Geld */
+  modeNotes?: Record<RoomMode, string>;
 }
 
 export const ROOMS: Record<RoomType, RoomDef> = {
@@ -85,6 +87,16 @@ export const ROOMS: Record<RoomType, RoomDef> = {
     cost: 7000, costPerTile: 250, minW: 4, minH: 3, maxW: 7, maxH: 6,
     open: false, role: 'nurse', duration: 6, color: 0x7b7168,
   },
+  teeth: {
+    name: 'Beißerei', sign: 'BEISSEREI',
+    description: 'Behandelt Bissverlust. Auf Kassa gibt es Zähne zum Herausnehmen, privat welche zum Behalten.',
+    cost: 7500, costPerTile: 250, minW: 4, minH: 3, maxW: 7, maxH: 6,
+    open: false, role: 'doctor', duration: 7, color: 0xcf7f86,
+    modeNotes: {
+      kassa: 'Herausnehmbarer Zahnersatz. Braucht einen Stempel und hält bis zum ersten Niesen.',
+      wahl: 'Festsitzender Zahnersatz. Hält ewig, die Ratenzahlung auch. Viele drehen beim Blick auf die Preisliste um.',
+    },
+  },
   lounge: {
     name: 'Pausenraum', sign: 'PAUSE',
     description: 'Hier erholt sich das Personal. Im Kühlschrank steht ein Joghurt mit drei Namen darauf.',
@@ -93,7 +105,7 @@ export const ROOMS: Record<RoomType, RoomDef> = {
   },
 };
 
-export const ROOM_ORDER: RoomType[] = ['reception', 'waiting', 'gp', 'caffeine', 'unformat', 'antenna', 'ego', 'studio', 'deadline', 'lostfound', 'lounge'];
+export const ROOM_ORDER: RoomType[] = ['reception', 'waiting', 'gp', 'caffeine', 'unformat', 'antenna', 'ego', 'studio', 'deadline', 'lostfound', 'teeth', 'lounge'];
 
 export interface DiseaseDef {
   name: string;
@@ -108,6 +120,9 @@ export interface DiseaseDef {
   news?: string;
   cured: string;
   failed: string;
+  /** Gedanke bei Bewilligung und eigene Ablehnungsgründe */
+  granted?: string;
+  rejections?: string[];
 }
 
 export const DISEASES: Record<DiseaseId, DiseaseDef> = {
@@ -164,12 +179,26 @@ export const DISEASES: Record<DiseaseId, DiseaseDef> = {
     cured: 'Weiß wieder alles. Auch das, was peinlich war.',
     failed: 'Zu viele Fehlversuche. Für 24 Stunden gesperrt.',
   },
+  bissverlust: {
+    name: 'Bissverlust',
+    symptom: 'Hat sich an der Bürokratie die Zähne ausgebissen. Ist seither schwer zu verstehen.',
+    room: 'teeth', approval: true, fee: 780, fromDay: 14,
+    news: 'Neu im Umlauf: Bissverlust. Zuständig ist die Beißerei. Festsitzende Zähne gelten als Luxus, bitte beißen Sie bis dahin locker.',
+    cured: 'Festsitzend! Das Lächeln leuchtet. Der Kontoauszug weniger.',
+    failed: 'Der Abdruck wurde vertauscht. Lächelt jetzt wie jemand anderer.',
+    granted: 'Bewilligt, abzüglich 30 Prozent Selbstbehalt. Ich nehme also 19 von 28 Zähnen.',
+    rejections: [
+      'Abgelehnt: Festsitzende Zähne sind Luxus. Lockere auch, aber weniger.',
+      'Abgelehnt. Ich soll nachweisen, dass ich vorher schon Zähne hatte.',
+      'Abgelehnt: Laut Gutachten ist Suppe eine vollwertige Mahlzeit.',
+    ],
+  },
 };
 export const DISEASE_IDS = Object.keys(DISEASES) as DiseaseId[];
 
 export const ROLES: Record<Role, { name: string; salary: number; task: string }> = {
   receptionist: { name: 'Empfangskraft', salary: 220, task: 'Empfang' },
-  doctor: { name: 'Arzt/Ärztin', salary: 560, task: 'Sprechzimmer, Entformatierung, Kränkung, Fristen' },
+  doctor: { name: 'Arzt/Ärztin', salary: 560, task: 'Sprechzimmer, Entformatierung, Kränkung, Fristen, Beißerei' },
   nurse: { name: 'Pflegekraft', salary: 340, task: 'Zapfsäule, Antennen, Tonstudio, Fundbüro' },
   janitor: { name: 'Hausmeister/in', salary: 140, task: 'Kehren, Mülleimer leeren, Schimpfen' },
 };
@@ -235,6 +264,8 @@ export const IDLE_ANNOUNCEMENTS = [
   'Die Allgemeine Zuschusskassa dankt für Ihre Gesundheit und bittet, dabei zu bleiben.',
   'Im Pausenraum wurde ein Joghurt geöffnet. Es gibt Verdächtige und einen Löffel.',
   'Der Dienstplan für nächste Woche hängt aus. Bitte weinen Sie nicht darauf, die Tinte verläuft.',
+  'Die Kassa übernimmt Ihre Zähne. Sie bekommen sie leihweise zurück.',
+  'Zahnersatz bitte nur im dafür vorgesehenen Glas abgeben. Das Glas ist selbst mitzubringen.',
   'Gefunden wurde ein linker Schuh. Der rechte möge sich bitte melden.',
 ];
 
@@ -259,6 +290,17 @@ export const DEATH_ANNOUNCEMENTS = [
   'Die Kontrolluntersuchung von Nummer {n} entfällt. Die Absage hätte 24 Stunden vorher erfolgen müssen.',
 ];
 
+/** Herausnehmbarer Zahnersatz und sein Eigenleben */
+export const DENTURE_QUIPS = {
+  cured: 'Bissfest, auf Abruf. Bitte vor dem Niesen festhalten.',
+  gone: 'Meine Zähne! Die waren bewilligt!',
+  found: 'Gefunden! Kurz abgewischt. Drei-Sekunden-Regel, großzügig ausgelegt.',
+  lost: 'Meine Zähne sind im Müll. Einen neuen Antrag darf ich in sechs Jahren stellen.',
+  janitor: 'Da lacht mich was an!',
+};
+/** So klingt es ohne Zähne */
+export const lisp = (text: string) => text.replace(/Sch|S|Z/g, 'F').replace(/sch|s|ß|z/g, 'f');
+
 /** Ablauf in der Kränkungskammer, als Anteil der Behandlungsdauer */
 export const EGO_POP = 0.35;
 export const EGO_PUMP = 0.5;
@@ -279,7 +321,8 @@ export const EGO_COMPLIMENTS = ['Schöne Schuhe!', 'Gut geparkt!', 'Sie atmen to
 
 /** Was so auf dem Boden landet; Bananenschalen sind rutschig */
 export const LITTER_KINDS = ['cup', 'paper', 'tissue', 'can', 'flyer', 'banana'] as const;
-export type LitterKind = (typeof LITTER_KINDS)[number];
+/** denture wird nicht weggeworfen, sondern verloren */
+export type LitterKind = (typeof LITTER_KINDS)[number] | 'denture';
 /** Ausrufe beim Kehren und auf frisch gewischtem Boden */
 export const JANITOR_GRUMBLES = ['Schon wieder!', 'Bin ich hier der Butler?', 'Na servus.', 'Wer war das?', 'Daheim auch so?', 'Grad war’s sauber!', 'Des merk i mir.'];
 export const JANITOR_WET = ['Frisch gewischt!', 'Heast, da is nass!', 'Füße hoch!', 'Außen herum!'];
@@ -434,6 +477,10 @@ export const BALANCE = {
   postponeFor: 9,
   /** Passwortschwund: Anmeldedauer am Empfang */
   forgetfulFactor: 2,
+  /** Herausnehmbare Zähne: Chance, sie auf dem Heimweg auszuniesen, und Sekunden, bis man sie sieht */
+  sneezeChance: 0.6,
+  toothSearch: 5,
+  toothReputation: 1,
   /** Müll: Wartesekunden, bis jemand etwas loswerden will */
   trashMin: 14,
   trashMax: 42,

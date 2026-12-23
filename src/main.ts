@@ -169,6 +169,7 @@ class Game implements UiHost {
         this.renderer.toss(this.sim, e);
         this.sound.play('toss');
       }
+      else if (e.type === 'sneeze') this.renderer.sneeze(this.sim, e);
       else if (e.type === 'quarter') {
         this.sound.play('paper');
         this.ui.showQuarter(e.report);

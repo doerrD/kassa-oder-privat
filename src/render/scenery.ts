@@ -4,7 +4,7 @@ import { ROOMS, type RoomType } from '../sim/content';
 import { BUILD_H, ENTRANCE, H, W, type FurnitureKind } from '../sim/grid';
 import type { Room, Simulation } from '../sim/simulation';
 import { box, face, front, INK, isoX, isoY, line, mix, noise, quad, shade } from './iso';
-import { drawVehicle } from './props';
+import { drawDenture, drawVehicle } from './props';
 import { drawFloor, isDoor, WALL, wallArt, wallSegment } from './walls';
 
 const DRAW: Record<FurnitureKind, (g: Graphics) => void> = {
@@ -82,6 +82,24 @@ const DRAW: Record<FurnitureKind, (g: Graphics) => void> = {
     }
     box(g, 0.05, -0.2, 0.22, 0.22, 8, 0xc2607a, 46);
     box(g, -0.32, -0.18, 0.16, 0.16, 5, 0x5b7fa6, 46);
+  },
+  // Zahntechnik: Werkbank mit Mustergebiss, Lampe und Wasserglas
+  denture(g) {
+    box(g, -0.45, -0.32, 0.9, 0.64, 17, 0xe9dfc6);
+    for (const x of [-0.38, -0.08, 0.22]) {
+      front(g, x, 0.2, 0.32, 4, 9, 0xcf7f86);
+      front(g, x + 0.07, 0.06, 0.32, 8, 1.8, 0xfff8e6);
+    }
+    box(g, -0.48, -0.35, 0.96, 0.7, 2.5, 0x9ccac6, 17);
+    // Lampe am Gelenkarm
+    const [lx, ly] = [isoX(0.36, -0.24), isoY(0.36, -0.24) - 19];
+    g.moveTo(lx, ly).lineTo(lx + 4, ly - 28).lineTo(lx - 12, ly - 43).stroke({ width: 3, color: 0x5c5850, cap: 'round', join: 'round' });
+    g.poly([lx - 27, ly - 34, lx - 9, ly - 38, lx - 11, ly - 47, lx - 19, ly - 46]).fill(0xf0e3c4).stroke({ width: 1.2, color: INK, join: 'round' });
+    g.poly([lx - 27, ly - 34, lx - 9, ly - 38, lx - 6, ly - 12, lx - 36, ly - 10]).fill({ color: 0xfff1b8, alpha: 0.28 });
+    // Glas mit Übernachtungsgast
+    const [gx, gy] = [isoX(-0.3, 0.18), isoY(-0.3, 0.18) - 19];
+    g.rect(gx - 5, gy - 12, 10, 12).fill({ color: 0xbfe3ea, alpha: 0.85 }).stroke({ width: 1, color: INK });
+    drawDenture(g, gx, gy - 1.5, 0.42, 1);
   },
   sofa(g) {
     box(g, -0.32, -0.44, 0.66, 0.88, 6, 0x4a756f);

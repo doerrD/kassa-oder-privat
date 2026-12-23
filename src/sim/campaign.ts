@@ -106,7 +106,7 @@ export const CLINICS: Record<ClinicId, ClinicDef> = {
     farewell: 'Das Schloss widmet dir ein Porträt in Öl. Es hängt im Gang zur Garderobe, hinter der Garderobe.',
     goals: { reputation: 85, money: 100000 }, gold: 13, silver: 17,
     balance: { startMoney: 60000, startReputation: 35, privateShare: 0.8, privateFactor: 2, drainStanding: 1.7, drainSeated: 0.9 },
-    diseases: { egoblaehung: 1, montagitis: 1, passwortschwund: 3, ohrwurm: 6, aufschieberitis: 9 },
+    diseases: { egoblaehung: 1, montagitis: 1, passwortschwund: 3, bissverlust: 5, ohrwurm: 6, aufschieberitis: 9 },
     takeover: 'nothing',
     lines: [
       'Der Champagner im Wartebereich ist alkoholfrei, champagnerfrei und kostet extra.',
@@ -122,9 +122,9 @@ export const CLINICS: Record<ClinicId, ClinicDef> = {
     briefing: 'Neunzehn Jahre Planung, dreimal eröffnet, nie aufgesperrt. Jetzt soll es wirklich losgehen. Das Band zum Durchschneiden wurde noch nicht bewilligt.',
     twist: 'Alle Krankheiten treten schon in der ersten Woche auf, und Prüfbesuche kommen etwa doppelt so oft. Mindestens einer muss ohne Beanstandung enden.',
     farewell: 'Du wirst ins Ministerium berufen. Dort wartet ein Schreibtisch, darauf ein Formular, darunter dein Vorgänger.',
-    goals: { cured: 60, money: 60000, clean: 1 }, gold: 17, silver: 22,
-    balance: { startMoney: 72000, attentionPerSecond: 0.45 },
-    diseases: { montagitis: 1, tabellenblick: 1, funkloch: 1, egoblaehung: 2, ohrwurm: 3, aufschieberitis: 5, passwortschwund: 7 },
+    goals: { cured: 60, money: 60000, clean: 1 }, gold: 19, silver: 24,
+    balance: { startMoney: 82000, attentionPerSecond: 0.45 },
+    diseases: { montagitis: 1, tabellenblick: 1, funkloch: 1, egoblaehung: 2, ohrwurm: 3, aufschieberitis: 5, bissverlust: 6, passwortschwund: 7 },
     takeover: 'nothing',
     lines: [
       'Die Eröffnung des Westflügels verschiebt sich, bis es einen Westflügel gibt.',

@@ -1,6 +1,6 @@
 import { version } from '../../package.json';
 import {
-  APPROVAL_RULES, BALANCE, BREAK_RULES, CLEANLINESS, DISEASE_IDS, DISEASES, FINDINGS, QUEUE_ORDERS, ROLES, ROOM_MODES, ROOM_ORDER, ROOMS, URGENCY,
+  APPROVAL_RULES, BALANCE, BREAK_RULES, CLEANLINESS, DISEASE_IDS, DISEASES, FINDINGS, lisp, QUEUE_ORDERS, ROLES, ROOM_MODES, ROOM_ORDER, ROOMS, URGENCY,
   type ApprovalRule, type BreakRule, type QueueOrder, type Role, type RoomMode, type RoomType,
 } from '../sim/content';
 import { CAMPAIGN, CLINICS, gradeFor, GRADES, isUnlocked, type CampaignId, type GoalKind, type Grade } from '../sim/campaign';
@@ -281,7 +281,7 @@ export class Ui {
       ${this.quota()}
       <h2>Offene Bewilligungen</h2>
       ${shown.length ? shown.map(p => `<div class="application"><b>${p.name}</b><small>${this.applicationStatus(p)}</small>${this.approvalButtons(p)}</div>`).join('')
-        : '<p><small>Keine. Für Entformatierungen auf Kassa braucht es einen Stempel.</small></p>'}
+        : '<p><small>Keine. Für Entformatierungen und Zahnersatz auf Kassa braucht es einen Stempel.</small></p>'}
       ${list.length > shown.length ? `<p><small>und ${list.length - shown.length} weitere im Stapel</small></p>` : ''}
       <h2>Wenn der Stempel fehlt</h2>
       ${(Object.keys(APPROVAL_RULES) as ApprovalRule[]).map(r => `<label class="switch"><input type="radio" name="rule" data-do="rule" data-arg="${r}" ${sim.approvalRule === r ? 'checked' : ''}>
@@ -384,12 +384,13 @@ export class Ui {
       const p = sim.patients.get(sel.id);
       if (p) {
         const d = DISEASES[p.disease];
-        const status = p.outcome === 'died' ? 'Verstorben. Verlässt die Klinik nach oben' : p.state === 'leaving' ? (p.outcome === 'cured' ? 'Geheilt, geht nach Hause' : 'Verlässt die Klinik')
+        const toothless = p.disease === 'bissverlust' && (p.lostTeeth > 0 || p.outcome !== 'cured' && p.outcome !== 'failed');
+        const status = p.lostTeeth ? 'Geheilt, sucht noch die Zähne' : p.outcome === 'died' ? 'Verstorben. Verlässt die Klinik nach oben' : p.state === 'leaving' ? (p.outcome === 'cured' ? 'Geheilt, geht nach Hause' : 'Verlässt die Klinik')
           : p.state === 'queue' ? `Wartet auf: ${ROOMS[p.need].name}` : `In Behandlung: ${ROOMS[p.need].name}`;
         body = `<h2>${p.name}</h2>
           <p><span class="badge ${p.isPrivate ? 'private' : ''}">${p.isPrivate ? 'Zusatzversichert' : 'Kassa'}</span></p>
           <p><b>${p.diagnosed ? d.name : 'Noch ohne Diagnose'}</b><br>${d.symptom}</p>
-          <blockquote>„${p.thought}“</blockquote>
+          <blockquote>„${toothless ? lisp(p.thought) : p.thought}“</blockquote>
           <p>${status}</p>
           ${p.state === 'leaving' ? '' : `<p class="who"><img src="${this.host.portrait(d.room)}" alt="">Zuständig: ${ROOMS[d.room].name}${sim.rooms.some(r => r.type === d.room) ? '' : ' (fehlt)'}</p>`}
           ${p.outcome === 'died' ? '' : `<p>${p.triaged ? `<span class="urgency" style="--c:${hex(URGENCY[p.urgency].color)}"></span><b>${URGENCY[p.urgency].name}</b><br><small>${URGENCY[p.urgency].note}</small>` : 'Dringlichkeit: wird am Empfang geschätzt'}</p>`}
@@ -443,7 +444,7 @@ export class Ui {
              <dt>Patienten bisher</dt><dd>${r.treated}</dd><dt>Eingenommen</dt><dd>${euro(r.earned)}</dd>
              ${d.open ? '' : `<dt>Großzügigkeit</dt><dd>${Math.round(r.comfort * 100)} %</dd>`}`}</dl>`;
         if (!d.open && d.role) {
-          body += `<p><b>Verrechnung: ${ROOM_MODES[r.mode].name}</b><br><small>${ROOM_MODES[r.mode].note}</small></p>`;
+          body += `<p><b>Verrechnung: ${ROOM_MODES[r.mode].name}</b><br><small>${(d.modeNotes ?? {})[r.mode] ?? ROOM_MODES[r.mode].note}</small></p>`;
           const other: RoomMode = r.mode === 'kassa' ? 'wahl' : 'kassa';
           actions = `<button class="primary" data-do="mode" data-arg="${r.id}:${other}">Auf ${ROOM_MODES[other].name} umstellen</button>${actions}`;
         }

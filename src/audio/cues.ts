@@ -3,7 +3,7 @@
 export const CUES = [
   'gong', 'cash', 'cashBig', 'handshake', 'fax', 'stamp', 'reject', 'angry', 'oops',
   'build', 'demolish', 'hire', 'slam', 'inspect', 'paper', 'won', 'bankrupt', 'hum', 'pop', 'pump', 'plop',
-  'slip', 'sweep', 'grumble', 'toss', 'ghost',
+  'slip', 'sweep', 'grumble', 'toss', 'ghost', 'drill', 'sneeze', 'chatter',
 ] as const;
 export type Cue = (typeof CUES)[number];
 
@@ -200,6 +200,26 @@ const PLAYERS: Record<Cue, Player> = {
   toss(c, o, t) {
     hiss(c, o, { t, dur: 0.22, gain: 0.05, freq: 900, to: 2400, q: 1.5, attack: 0.08 });
     tone(c, o, { t: t + 0.42, dur: 0.12, freq: 410, to: 300, gain: 0.1, type: 'triangle' });
+  },
+  // Zahnarztbohrer, zum Glück im Nebenraum
+  drill(c, o, t) {
+    for (const [at, dur] of [[0, 0.7], [0.85, 1]]) {
+      tone(c, o, { t: t + at, dur, freq: 1900, to: 2500, gain: 0.035, type: 'sawtooth', attack: 0.12 });
+      hiss(c, o, { t: t + at, dur, gain: 0.05, freq: 5200, q: 3, attack: 0.12 });
+    }
+  },
+  // „Ha… ha… tschi!“, danach landet etwas klappernd am Boden
+  sneeze(c, o, t) {
+    tone(c, o, { t, dur: 0.14, freq: 300, to: 420, gain: 0.08, type: 'triangle', attack: 0.04 });
+    hiss(c, o, { t: t + 0.18, dur: 0.3, gain: 0.5, freq: 3600, to: 900, q: 0.7, attack: 0.01 });
+    tone(c, o, { t: t + 0.18, dur: 0.22, freq: 480, to: 170, gain: 0.14, type: 'sawtooth', attack: 0.01 });
+    PLAYERS.chatter(c, o, t + 0.6);
+  },
+  chatter(c, o, t) {
+    [0, 0.09, 0.17, 0.24, 0.3, 0.42].forEach((at, i) => {
+      tone(c, o, { t: t + at, dur: 0.045, freq: i % 2 ? 1150 : 920, to: 700, gain: 0.16, type: 'triangle', attack: 0.002 });
+      hiss(c, o, { t: t + at, dur: 0.025, gain: 0.14, freq: 3300, attack: 0.002 });
+    });
   },
   // dumpfer Plumps, dann geht es auf der Harfe nach oben
   ghost(c, o, t) {

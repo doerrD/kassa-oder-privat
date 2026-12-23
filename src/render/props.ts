@@ -45,7 +45,30 @@ export const LITTER: Record<LitterKind, (g: Graphics) => void> = {
     }
     g.rect(-1.2, -10, 2.4, 3).fill(0x6b4a1c);
   },
+  denture(g) {
+    stain(g, 0x7fb4c4, 10, 4);
+    drawDenture(g, 0, 0, 1, 3);
+  },
 };
+
+/** Gebiss von vorn, Unterkante bei y; gap: wie weit es offen steht */
+export function drawDenture(g: Graphics, x: number, y: number, size: number, gap: number) {
+  const s = size;
+  const jaw = (top: number, up: boolean) => {
+    const gum = up ? [9, 9, 2, 2] : [2, 2, 7, 7];
+    const [t, h] = [top, 6.5 * s];
+    // Gaumen als Bogen, davor die Zahnreihe
+    g.moveTo(x - 9 * s, up ? t + h : t).lineTo(x - 9 * s, up ? t + gum[0] * 0.4 * s : t + h * 0.5)
+      .quadraticCurveTo(x - 8 * s, up ? t : t + h, x, up ? t - 1 * s : t + h + 0.5 * s)
+      .quadraticCurveTo(x + 8 * s, up ? t : t + h, x + 9 * s, up ? t + gum[0] * 0.4 * s : t + h * 0.5)
+      .lineTo(x + 9 * s, up ? t + h : t).closePath().fill(0xe58a93).stroke({ width: 1.1 * Math.sqrt(s), color: INK, join: 'round' });
+    for (let i = 0; i < 6; i++) {
+      g.roundRect(x + (-8.1 + i * 2.75) * s, up ? t + h - 3.6 * s : t - 0.2 * s, 2.5 * s, 3.8 * s, 0.8 * s).fill(0xfffdf4).stroke({ width: 0.5 * Math.sqrt(s), color: INK, alpha: 0.75 });
+    }
+  };
+  jaw(y - 6.5 * s, false);
+  jaw(y - 13 * s - gap * s, true);
+}
 
 /** level: 0 leer, 1 halb voll, 2 bald voll, 3 übervoll */
 export function drawBin(g: Graphics, level: number) {

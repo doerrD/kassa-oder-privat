@@ -85,7 +85,7 @@ describe('Spielstand', () => {
     const d = JSON.parse(serialize(furnishedClinic(1)));
     d.sim.version = 1;
     delete d.sim.breakRule;
-    for (const q of ['lounge', 'ego', 'studio', 'deadline', 'lostfound']) delete d.sim.queues[q];
+    for (const q of ['lounge', 'ego', 'studio', 'deadline', 'lostfound', 'teeth']) delete d.sim.queues[q];
     delete d.sim.quarter.quit;
     d.sim.rooms = d.sim.rooms.filter((r: any) => r.type !== 'lounge');
     for (const s of d.sim.staff) for (const k of ['energy', 'strain', 'breakSeat', 'sendBreak', 'quitting']) delete s[k];
@@ -119,6 +119,17 @@ describe('Spielstand', () => {
     delete d.sim.deathCases;
     delete d.sim.quarter.died;
     expect(deserialize(JSON.stringify(d)).quarter.died).toBe(0);
+  });
+
+  it('lädt Spielstände aus der Zeit vor der Beißerei', () => {
+    const old = furnishedClinic(1);
+    old.openClinic();
+    run(old, 600);
+    const d = JSON.parse(serialize(old));
+    d.sim.version = 7;
+    delete d.sim.queues.teeth;
+    for (const p of d.sim.patients) for (const k of ['teeth', 'sneezeIn', 'lostTeeth', 'search']) delete p[k];
+    expect(JSON.parse(state(deserialize(JSON.stringify(d))))).toEqual(JSON.parse(state(old)));
   });
 
   it('entschärft HTML in fremden Dateien', () => {

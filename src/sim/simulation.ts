@@ -1,5 +1,5 @@
 import {
-  BALANCE, BREAK_RULES, DEATH_ANNOUNCEMENTS, DEATH_QUIPS, DEATH_QUIPS_PRIVATE, EGO_STEPS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS,
+  BALANCE, BREAK_RULES, DEATH_ANNOUNCEMENTS, DEATH_QUIPS, DEATH_QUIPS_PRIVATE, DENTURE_QUIPS, EGO_STEPS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS,
   JANITOR_GRUMBLES, JANITOR_RESTS, JANITOR_WET, LAST_NAMES, LITTER_KINDS, ROLES, ROOMS, TRAITS,
   type ApprovalRule, type BreakRule, type DiseaseId, type Finding, type LitterKind, type QueueOrder, type Role, type RoomMode, type RoomType, type Urgency,
 } from './content';
@@ -59,6 +59,13 @@ export interface Patient extends Agent {
   thought: string;
   /** Sekunden, bis wieder etwas weggeworfen wird */
   trashIn: number;
+  /** neuer Zahnersatz: herausnehmbar auf Kassa, sonst festsitzend */
+  teeth: 'none' | 'loose' | 'fixed';
+  /** Sekunden im Flur bis zum Nieser, 0 = keiner */
+  sneezeIn: number;
+  /** ausgenieste Zähne am Boden (ID) und wie lange noch an der falschen Stelle gesucht wird */
+  lostTeeth: number;
+  search: number;
   outcome: 'cured' | 'failed' | 'angry' | 'priced' | 'transferred' | 'died' | null;
 }
 
@@ -161,7 +168,7 @@ const newQuarter = (number: number): QuarterReport => ({
 });
 
 /** Anlässe für Geräusche; was davon wie klingt, entscheidet src/audio */
-export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop' | 'slip' | 'sweep' | 'grumble' | 'ghost';
+export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop' | 'slip' | 'sweep' | 'grumble' | 'ghost' | 'drill' | 'sneeze' | 'chatter';
 
 export type SimEvent =
   | { type: 'cue'; cue: SimCue }
@@ -170,13 +177,15 @@ export type SimEvent =
   | { type: 'float'; x: number; y: number; text: string; tone: 'good' | 'bad' | 'plain'; cue?: SimCue }
   /** etwas fliegt Richtung Mülleimer */
   | { type: 'toss'; x: number; y: number; bin: number; kind: LitterKind }
+  /** Zähne fliegen aus dem Mund an ihren Platz am Boden */
+  | { type: 'sneeze'; x: number; y: number; litter: number }
   | { type: 'inspection'; result: InspectionResult }
   | { type: 'won' }
   | { type: 'bankrupt' };
 
 export type BuildResult = { ok: true } | { ok: false; reason: string };
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 /** Felder, die unverändert in den Spielstand wandern. Neue Zustände hier ergänzen. */
 const PLAIN_FIELDS = [
   'money', 'reputation', 'day', 'dayTime', 'open', 'over', 'won', 'cured', 'lost', 'order', 'quarter',
@@ -220,7 +229,13 @@ function migrate(d: Record<string, any>) {
     d.deathCases = 0;
     d.quarter.died = 0;
   }
+  if (d.version === 7) {
+    d.version = 8;
+    d.queues.teeth = [];
+    for (const p of d.patients) Object.assign(p, freshTeeth());
+  }
 }
+const freshTeeth = () => ({ teeth: 'none' as const, sneezeIn: 0, lostTeeth: 0, search: 0 });
 const freshStaff = () => ({ energy: 100, strain: 0, breakSeat: -1, sendBreak: false, quitting: false, chore: 0, work: 0, lean: 0, thought: '' });
 
 export class Simulation {
@@ -250,7 +265,7 @@ export class Simulation {
   patients = new Map<number, Patient>();
   staff = new Map<number, Staff>();
   candidates: Candidate[] = [];
-  queues: Record<RoomType, number[]> = { reception: [], waiting: [], gp: [], caffeine: [], unformat: [], antenna: [], ego: [], studio: [], deadline: [], lostfound: [], lounge: [] };
+  queues: Record<RoomType, number[]> = { reception: [], waiting: [], gp: [], caffeine: [], unformat: [], antenna: [], ego: [], studio: [], deadline: [], lostfound: [], teeth: [], lounge: [] };
   litter: Litter[] = [];
   bins: Bin[] = [];
   /** frisch gewischte Felder und wie lange sie noch nass sind */
@@ -338,7 +353,7 @@ export class Simulation {
     sim.updateWahlOnly();
 
     const inside = (t: number) => Number.isInteger(t) && t >= 0 && t < W * BUILD_H;
-    for (const l of sim.litter) check(inside(l.tile) && LITTER_KINDS.includes(l.kind) && Number.isFinite(l.ox) && Number.isFinite(l.oy), 'Müll');
+    for (const l of sim.litter) check(inside(l.tile) && [...LITTER_KINDS, 'denture'].includes(l.kind) && Number.isFinite(l.ox) && Number.isFinite(l.oy), 'Müll');
     for (const b of sim.bins) check(inside(b.tile) && Number.isInteger(b.fill) && b.fill >= 0, 'Mülleimer');
     for (const w of sim.wet) check(inside(w.tile) && Number.isFinite(w.left), 'nasser Boden');
 
@@ -349,6 +364,7 @@ export class Simulation {
     for (const p of d.patients as Patient[]) {
       agent(p, 4);
       check(p.disease in DISEASES && p.need in ROOMS && [1, 2, 3].includes(p.urgency), 'Patient');
+      check([p.sneezeIn, p.lostTeeth, p.search].every(Number.isFinite), 'Zähne');
       sim.patients.set(p.id, p);
     }
     for (const s of d.staff as Staff[]) {
@@ -652,7 +668,7 @@ export class Simulation {
       willPay: this.rnd() < this.balance.wahlWilling,
       urgency: roll < 0.5 ? 1 : roll < 0.82 ? 2 : 3, triaged: false, approval: 'none', approvalIn: 0, faxIn: 0, risk: false, postponed: 0, postponeIn: 0, decline: 0, waited: 0,
       state: 'queue', need: 'reception', diagnosed: false, patience: 100, seat: -1, outcome: null,
-      thought: 'Ich war zuerst da.', trashIn: this.untilTrash(),
+      thought: 'Ich war zuerst da.', trashIn: this.untilTrash(), ...freshTeeth(),
     };
     p.tile = at;
     p.x = p.px = at % W;
@@ -854,7 +870,8 @@ export class Simulation {
       this.litter.splice(this.litter.indexOf(spot), 1);
       this.quarter.swept++;
       if (this.rnd() < this.balance.wetChance) this.wet.push({ tile: spot.tile, left: this.balance.wetFor });
-      if (this.rnd() < 0.3) this.shout(s, this.pick(JANITOR_GRUMBLES));
+      if (spot.kind === 'denture') this.shout(s, DENTURE_QUIPS.janitor);
+      else if (this.rnd() < 0.3) this.shout(s, this.pick(JANITOR_GRUMBLES));
     }
     if (this.rnd() < this.balance.leanChance) {
       s.lean = 4 + this.rnd() * 5;
@@ -870,6 +887,43 @@ export class Simulation {
     this.shout(s, 'Ja, ja. Ich geh ja schon.');
   }
 
+  // ---------- Herausnehmbarer Zahnersatz ----------
+  /** Auf dem Heimweg: niesen, falsch suchen, richtig suchen, hoffentlich vor dem Hausmeister */
+  private updateTeeth(p: Patient, dt: number) {
+    if (p.lostTeeth) {
+      const teeth = this.litter.find(l => l.id === p.lostTeeth);
+      if (!teeth || this.grid.field(teeth.tile)[p.tile] < 0) {
+        p.thought = DENTURE_QUIPS.lost;
+        this.changeReputation(-this.balance.toothReputation);
+        this.events.push({ type: 'float', x: p.x, y: p.y, text: 'Weg find fie!', tone: 'bad', cue: 'angry' });
+      } else if ((p.search -= dt) > 0) return;
+      else if (p.tile !== teeth.tile || p.next >= 0) {
+        p.target = teeth.tile;
+        return;
+      } else {
+        this.litter.splice(this.litter.indexOf(teeth), 1);
+        p.thought = DENTURE_QUIPS.found;
+        this.events.push({ type: 'float', x: p.x, y: p.y, text: 'Passt noch!', tone: 'good', cue: 'chatter' });
+      }
+      p.lostTeeth = 0;
+      p.search = 0;
+      p.target = EXIT;
+      return;
+    }
+    if (p.sneezeIn <= 0 || p.slip > 0 || p.tile >= W * BUILD_H || this.grid.wall[p.tile] || (p.sneezeIn -= dt) > 0) return;
+    p.sneezeIn = 0;
+    if (this.litter.length >= this.balance.litterMax) return;
+    const f = this.grid.field(p.tile);
+    const near = this.grid.corridorBy(p.tile).filter(t => f[t] >= 2 && f[t] <= 4);
+    if (!near.length) return;
+    this.dropLitter(this.pick(near), 'denture');
+    p.lostTeeth = this.litter[this.litter.length - 1].id;
+    p.search = this.balance.toothSearch;
+    p.target = this.pick(near);
+    p.thought = DENTURE_QUIPS.gone;
+    this.events.push({ type: 'float', x: p.x, y: p.y, text: 'Hatschi!', tone: 'bad', cue: 'sneeze' }, { type: 'sneeze', x: p.x, y: p.y, litter: p.lostTeeth });
+  }
+
   // ---------- Bewilligungen ----------
   private processingTime() {
     return this.balance.approvalMin + this.rnd() * (this.balance.approvalMax - this.balance.approvalMin);
@@ -881,18 +935,18 @@ export class Simulation {
     if ((p.approvalIn -= dt) > 0) return;
     if (this.rnd() < this.balance.approvalChance) {
       p.approval = 'granted';
-      p.thought = 'Bewilligt! Mit Stempel. Den rahme ich mir ein.';
+      p.thought = DISEASES[p.disease].granted ?? 'Bewilligt! Mit Stempel. Den rahme ich mir ein.';
       this.events.push({ type: 'float', x: p.x, y: p.y, text: 'Bewilligt!', tone: 'good', cue: 'stamp' });
     } else {
       p.approvalIn = this.processingTime();
-      p.thought = this.pick(REJECTIONS);
+      p.thought = this.pick(DISEASES[p.disease].rejections ?? REJECTIONS);
       this.events.push({ type: 'float', x: p.x, y: p.y, text: 'Abgelehnt', tone: 'bad', cue: 'reject' });
     }
   }
 
   /** Alle, deren Antrag gerade bei der Kassa liegt */
   pendingApprovals(): Patient[] {
-    return this.queues.unformat.map(id => this.patients.get(id)!).filter(p => p.approval === 'pending');
+    return DISEASE_IDS.filter(id => DISEASES[id].approval).flatMap(id => this.queues[DISEASES[id].room]).map(id => this.patients.get(id)!).filter(p => p.approval === 'pending');
   }
 
   /** Beschleunigt den Antrag oder schickt ihn zurück an den Start */
@@ -1200,9 +1254,10 @@ export class Simulation {
         }
       }
     }
+    if (p.state === 'leaving' && p.teeth === 'loose') this.updateTeeth(p, dt);
     const arrived = this.walk(p, dt);
     if (arrived && p.state === 'called') p.state = 'inRoom';
-    else if (arrived && p.state === 'leaving') this.patients.delete(p.id);
+    else if (arrived && p.state === 'leaving' && !p.lostTeeth) this.patients.delete(p.id);
   }
 
   /** Geduld, Preisschock und Verschlechterung während des Wartens */
@@ -1409,6 +1464,7 @@ export class Simulation {
     }
     const before = room.timer / this.durationOf(room);
     room.timer += dt * s.speed * (1 - 0.4 * tiredness(s));
+    if (room.type === 'teeth' && !before) this.events.push({ type: 'cue', cue: 'drill' });
     if (room.type === 'ego') {
       const now = room.timer / this.durationOf(room);
       for (const step of EGO_STEPS) if (before < step.at && now >= step.at) this.events.push({ type: 'cue', cue: step.cue });
@@ -1459,12 +1515,21 @@ export class Simulation {
       if (!p.isPrivate && room.mode === 'kassa') this.curedKassa++;
       this.changeReputation(p.patience > 50 ? 1.5 : 0.8);
       this.leave(p, 'cured', d.cured);
+      if (room.type === 'teeth') this.fitTeeth(p, room);
     } else {
       this.lost++;
       this.changeReputation(-1);
       this.events.push({ type: 'float', x: p.x, y: p.y - 0.6, text: 'Hoppla.', tone: 'bad', cue: 'oops' });
       this.leave(p, 'failed', d.failed);
     }
+  }
+
+  /** Festsitzend ist, was die Kassa nicht zahlt */
+  private fitTeeth(p: Patient, room: Room) {
+    p.teeth = p.isPrivate || room.mode === 'wahl' ? 'fixed' : 'loose';
+    if (p.teeth === 'fixed') return;
+    p.thought = DENTURE_QUIPS.cured;
+    if (!this.stressTarget && this.rnd() < this.balance.sneezeChance) p.sneezeIn = 0.4 + this.rnd() * 2;
   }
 
   /** Wer zahlt was? Gleiche Leistung, drei verschiedene Rechnungen. */
