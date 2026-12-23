@@ -1,4 +1,5 @@
 import { BALANCE, type DiseaseId, type Role } from './content';
+import { REFORM_IDS, REFORMS, type Law } from './reforms';
 
 /** Die Kliniken der Kampagne in Reihenfolge; 'free' ist das freie Spiel. Neue Kliniken hier ergänzen. */
 export const CAMPAIGN = ['kurpark', 'land', 'bezirk', 'schloss', 'landes'] as const;
@@ -138,6 +139,11 @@ export const CLINICS: Record<ClinicId, ClinicDef> = {
 export const balanceOf = Object.fromEntries(
   Object.entries(CLINICS).map(([id, c]) => [id, { ...BALANCE, ...c.balance }]),
 ) as Record<ClinicId, typeof BALANCE>;
+
+/** Spielwerte je Klinik unter der geltenden Reform */
+export const lawsOf = Object.fromEntries(Object.entries(balanceOf).map(([id, b]) => [
+  id, Object.fromEntries([['none', b], ...REFORM_IDS.map(r => [r, { ...b, ...REFORMS[r].change(b) }])]),
+])) as Record<ClinicId, Record<Law, typeof BALANCE>>;
 
 export type Grade = 1 | 2 | 3;
 export const GRADES: Record<Grade, string> = { 3: 'Goldenes Stethoskop', 2: 'Silbernes Stethoskop', 1: 'Blechernes Stethoskop' };

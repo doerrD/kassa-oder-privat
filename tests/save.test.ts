@@ -17,6 +17,7 @@ describe('Spielstand', () => {
     let withApproval = 0;
     let withChore = 0;
     let withMinister = 0;
+    let withReform = 0;
     for (const seed of [1, 2, 3]) {
       const original = furnishedClinic(seed);
       original.order = 'wallet';
@@ -26,6 +27,8 @@ describe('Spielstand', () => {
       for (let round = 0; round < 25; round++) {
         run(original, 173);
         withInspector += Number(!!original.inspector);
+        if (original.ballot.length && round % 2) original.vote(original.ballot[0]);
+        withReform += Number(original.reform !== 'none');
         withMinister += Number(!!original.minister);
         if (round === 3) {
           original.ministerIn = 1;
@@ -49,6 +52,7 @@ describe('Spielstand', () => {
     expect(withApproval).toBeGreaterThan(0);
     expect(withChore).toBeGreaterThan(0);
     expect(withMinister).toBeGreaterThan(0);
+    expect(withReform).toBeGreaterThan(0);
   });
 
   it('vergisst kein Feld der Simulation', () => {
@@ -145,6 +149,18 @@ describe('Spielstand', () => {
     for (const k of ['minister', 'ministerIn', 'ministerPlan']) delete d.sim[k];
     const sim = deserialize(JSON.stringify(d));
     expect([sim.minister, sim.ministerIn, sim.ministerPlan]).toEqual([null, 0, 'real']);
+  });
+
+  it('lädt Spielstände aus der Zeit vor den Reformen und weist erfundene ab', () => {
+    const d = JSON.parse(serialize(furnishedClinic(1)));
+    d.sim.version = 9;
+    for (const k of ['reform', 'pastReform', 'ballot']) delete d.sim[k];
+    for (const k of ['reform', 'reformMoney']) delete d.sim.quarter[k];
+    const sim = deserialize(JSON.stringify(d));
+    expect([sim.reform, sim.ballot, sim.quarter.reformMoney]).toEqual(['none', [], 0]);
+    const fake = JSON.parse(serialize(sim));
+    fake.sim.reform = 'constructor';
+    expect(() => deserialize(JSON.stringify(fake))).toThrow();
   });
 
   it('entschärft HTML in fremden Dateien', () => {

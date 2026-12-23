@@ -3,7 +3,8 @@ import {
   JANITOR_GRUMBLES, JANITOR_RESTS, JANITOR_WET, LAST_NAMES, LITTER_KINDS, ROLES, ROOMS, TRAITS,
   type ApprovalRule, type BreakRule, type DiseaseId, type Finding, type LitterKind, type MinisterPlan, type PhotoOutcome, type QueueOrder, type Role, type RoomMode, type RoomType, type Urgency,
 } from './content';
-import { balanceOf, CLINICS, type ClinicDef, type ClinicId, type GoalKind } from './campaign';
+import { CLINICS, lawsOf, type ClinicDef, type ClinicId, type GoalKind } from './campaign';
+import { REFORM_IDS, REFORMS, VOTE_WINS, type Law, type ReformId } from './reforms';
 import {
   allReachable, BUILD_H, doorCandidates, ENTRANCE, EXIT, Grid, idx, layoutRoom, SPAWN, W,
   type Door, type Layout, type Placement, type Rect,
@@ -160,6 +161,9 @@ export interface QuarterReport {
   costs: number;
   /** Strafen abzüglich Prämien aus Prüfbesuchen */
   fines: number;
+  /** geltende Reform und was sie eingebracht oder (negativ) gekostet hat */
+  reform: Law;
+  reformMoney: number;
   /** Honorar, das ohne Bewilligung nicht bezahlt wurde */
   denied: number;
   /** Behandlungen auf Kassa */
@@ -181,7 +185,7 @@ export interface QuarterReport {
   countPrivate: number;
 }
 const newQuarter = (number: number): QuarterReport => ({
-  number, fromKassa: 0, fromWahl: 0, fromInsurance: 0, costs: 0, fines: 0, denied: 0, kassaCases: 0, unpaid: 0,
+  number, fromKassa: 0, fromWahl: 0, fromInsurance: 0, costs: 0, fines: 0, reform: 'none', reformMoney: 0, denied: 0, kassaCases: 0, unpaid: 0,
   cured: 0, angry: 0, priced: 0, transferred: 0, died: 0, quit: 0, swept: 0, waitKassa: 0, waitPrivate: 0, countKassa: 0, countPrivate: 0,
 });
 
@@ -198,6 +202,8 @@ export type SimEvent =
   /** Zähne fliegen aus dem Mund an ihren Platz am Boden */
   | { type: 'sneeze'; x: number; y: number; litter: number }
   | { type: 'inspection'; result: InspectionResult }
+  /** Wahltag: sim.ballot enthält die Listen */
+  | { type: 'ballot' }
   /** Besuch angekündigt: Zeit, sich einen Plan zurechtzulegen */
   | { type: 'minister' }
   | { type: 'photo'; result: PhotoResult }
@@ -206,13 +212,14 @@ export type SimEvent =
 
 export type BuildResult = { ok: true } | { ok: false; reason: string };
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 /** Felder, die unverändert in den Spielstand wandern. Neue Zustände hier ergänzen. */
 const PLAIN_FIELDS = [
   'money', 'reputation', 'day', 'dayTime', 'open', 'over', 'won', 'cured', 'lost', 'order', 'quarter',
   'approvalRule', 'breakRule', 'attention', 'visitIn', 'candidates', 'queues', 'nextId', 'seed', 'spawnIn', 'assignIn',
   'announceIn', 'clock', 'freeSeats', 'skips', 'riskCases', 'deathCases', 'clinic', 'curedKassa', 'cleanVisits',
   'litter', 'bins', 'wet', 'ministerIn', 'ministerPlan',
+  'reform', 'pastReform', 'ballot',
 ] as const;
 
 /** Hebt ältere Spielstände auf das aktuelle Format */
@@ -259,6 +266,11 @@ function migrate(d: Record<string, any>) {
     d.version = 9;
     Object.assign(d, { ministerIn: 0, ministerPlan: 'real', minister: null });
   }
+  if (d.version === 9) {
+    d.version = 10;
+    Object.assign(d, { reform: 'none', pastReform: 'none', ballot: [] });
+    Object.assign(d.quarter, { reform: 'none', reformMoney: 0 });
+  }
 }
 const freshTeeth = () => ({ teeth: 'none' as const, sneezeIn: 0, lostTeeth: 0, search: 0 });
 const freshStaff = () => ({ energy: 100, strain: 0, breakSeat: -1, sendBreak: false, quitting: false, chore: 0, work: 0, lean: 0, thought: '' });
@@ -290,6 +302,10 @@ export class Simulation {
   ministerIn = 0;
   ministerPlan: MinisterPlan = 'real';
   minister: Minister | null = null;
+  /** geltende Reform, die davor und die Listen, zwischen denen noch gewählt werden muss */
+  reform: Law = 'none';
+  pastReform: Law = 'none';
+  ballot: ReformId[] = [];
   rooms: Room[] = [];
   patients = new Map<number, Patient>();
   staff = new Map<number, Staff>();
@@ -335,9 +351,9 @@ export class Simulation {
   get setting(): ClinicDef {
     return CLINICS[this.clinic];
   }
-  /** Spielwerte dieser Klinik */
+  /** Spielwerte dieser Klinik unter der geltenden Reform */
   get balance() {
-    return balanceOf[this.clinic];
+    return lawsOf[this.clinic][this.reform];
   }
 
   // ---------- Spielstand ----------
@@ -371,7 +387,7 @@ export class Simulation {
       check(typeof d[k] !== 'number' || Number.isFinite(d[k]), k);
       target[k] = d[k];
     }
-    for (const list of ['rooms', 'patients', 'staff', 'warned', 'candidates', 'freeSeats', 'litter', 'bins', 'wet']) check(Array.isArray(d[list]), list);
+    for (const list of ['rooms', 'patients', 'staff', 'warned', 'candidates', 'freeSeats', 'litter', 'bins', 'wet', 'ballot']) check(Array.isArray(d[list]), list);
 
     for (const r of d.rooms) {
       check(r.type in ROOMS && [r.rect.x, r.rect.y, r.rect.w, r.rect.h].every(Number.isInteger), 'Raum');
@@ -407,6 +423,8 @@ export class Simulation {
     }
     sim.warned = new Map(d.warned);
     check(Object.hasOwn(MINISTER_PLANS, d.ministerPlan), 'Ministerplan');
+    check([d.reform, d.pastReform, d.quarter.reform].every(r => r === 'none' || Object.hasOwn(REFORMS, r)), 'Reform');
+    check(d.ballot.every((r: string) => Object.hasOwn(REFORMS, r)) && [0, 2].includes(d.ballot.length), 'Wahlzettel');
     if (d.minister) {
       const m = d.minister as Minister;
       check(['arriving', 'speech', 'leaving'].includes(m.phase) && [m.timer, m.room, m.speech].every(Number.isFinite), 'Ministerbesuch');
@@ -710,8 +728,8 @@ export class Simulation {
       kind: 'patient', disease: this.pick(this.knownDiseases()), isPrivate: this.rnd() < this.balance.privateShare,
       willPay: this.rnd() < this.balance.wahlWilling,
       urgency: roll < 0.5 ? 1 : roll < 0.82 ? 2 : 3, triaged: false, approval: 'none', approvalIn: 0, faxIn: 0, risk: false, postponed: 0, postponeIn: 0, decline: 0, waited: 0,
-      state: 'queue', need: 'reception', diagnosed: false, patience: 100, seat: -1, outcome: null,
-      thought: 'Ich war zuerst da.', trashIn: this.untilTrash(), ...freshTeeth(),
+      state: 'queue', need: 'reception', diagnosed: false, patience: this.balance.startPatience, seat: -1, outcome: null,
+      thought: this.reform !== 'none' && id % 2 ? REFORMS[this.reform].thought : 'Ich war zuerst da.', trashIn: this.untilTrash(), ...freshTeeth(),
     };
     p.tile = at;
     p.x = p.px = at % W;
@@ -1123,6 +1141,29 @@ export class Simulation {
     }
   }
 
+  // ---------- Reformen ----------
+  /** Das alte Versprechen läuft aus, zwei neue stehen zur Wahl */
+  private callElection() {
+    this.pastReform = this.reform;
+    this.reform = 'none';
+    const list = REFORM_IDS.filter(r => r !== this.pastReform);
+    const first = this.pick(list);
+    this.ballot = [first, this.pick(list.filter(r => r !== first))];
+    this.events.push({ type: 'ballot' });
+  }
+
+  /** Stimmt ab und setzt um, was gewinnt. Das muss nicht dasselbe sein. */
+  vote(id: ReformId): ReformId | null {
+    if (!this.ballot.includes(id)) return null;
+    const winner = this.rnd() < VOTE_WINS ? id : this.ballot.find(r => r !== id)!;
+    this.ballot = [];
+    this.reform = winner;
+    this.quarter.reform = winner;
+    this.money -= this.balance.reformCost;
+    this.quarter.reformMoney -= this.balance.reformCost;
+    return winner;
+  }
+
   // ---------- Ministerbesuch ----------
   /** Legt fest, was auf dem Foto zu sehen sein soll. Nur bis zur Ankunft. */
   planMinister(plan: MinisterPlan) {
@@ -1229,7 +1270,7 @@ export class Simulation {
       while (this.patients.size < this.stressTarget) this.spawnPatient();
     } else if ((this.spawnIn -= dt) <= 0) {
       this.spawnPatient();
-      this.spawnIn = (12 - this.reputation * 0.075) * (0.6 + this.rnd() * 0.8);
+      this.spawnIn = ((12 - this.reputation * 0.075) * (0.6 + this.rnd() * 0.8)) / this.balance.arrivals;
     }
     if ((this.announceIn -= dt) <= 0) {
       this.announceIn = 22 + this.rnd() * 18;
@@ -1247,6 +1288,7 @@ export class Simulation {
         if ((this.day - 1) % this.balance.quarterDays === 0) {
           this.events.push({ type: 'quarter', report: this.quarter });
           this.quarter = newQuarter(this.quarter.number + 1);
+          this.callElection();
         }
       }
       if ((this.day - 1) % (this.setting.shortage?.days ?? 1) === 0) this.refreshCandidates();
@@ -1266,8 +1308,8 @@ export class Simulation {
 
   dailyCosts() {
     let sum = this.rooms.length * this.balance.roomUpkeep;
-    for (const s of this.staff.values()) if (!s.quitting) sum += s.salary;
-    return sum;
+    for (const s of this.staff.values()) if (!s.quitting) sum += s.salary * this.balance.salaryFactor;
+    return Math.round(sum);
   }
 
   /** Ziele dieser Klinik mit aktuellem Stand */
@@ -1439,7 +1481,7 @@ export class Simulation {
     p.patience -= dt * (seated ? this.balance.drainSeated : this.balance.drainStanding) * (p.isPrivate ? 1.25 : 1) * (p.urgency === 3 ? 0.6 : 1) * (annoyed ? this.balance.humFactor : 1) * (1 + this.balance.litterDrain * Math.min(4, near));
     if (p.patience <= 0) {
       this.lost++;
-      this.changeReputation(-1.5);
+      this.changeReputation(-this.balance.angryReputation);
       this.giveUp(p, 'angry', 'Mir reicht’s!', 'Das gibt einen Stern. Und den nur fürs Parken.');
       return;
     }
@@ -1604,7 +1646,7 @@ export class Simulation {
   /** Dauer der laufenden Behandlung bei normalem Tempo */
   durationOf(room: Room): number {
     const slow = room.type === 'reception' && this.patients.get(room.patient)?.disease === 'passwortschwund';
-    return ROOMS[room.type].duration * (slow ? this.balance.forgetfulFactor : 1);
+    return ROOMS[room.type].duration * (slow ? this.balance.forgetfulFactor : 1) * (room.type === 'reception' ? this.balance.receptionFactor : 1);
   }
 
   private updateRoom(room: Room, dt: number) {
@@ -1638,6 +1680,12 @@ export class Simulation {
     if (room.type === 'reception') {
       p.triaged = true;
       p.thought = 'Ich habe jetzt eine Nummer. Es ist eine Kommazahl.';
+      const fee = p.isPrivate ? 0 : this.balance.receptionFee;
+      if (fee) {
+        this.money += fee;
+        this.quarter.reformMoney += fee;
+        this.events.push({ type: 'float', x: p.x, y: p.y, text: `+${euro(fee)}`, tone: 'good', cue: 'cash' });
+      }
       this.enqueue(p, 'gp');
       return;
     }

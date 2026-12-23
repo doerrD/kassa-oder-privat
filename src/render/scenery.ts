@@ -1,6 +1,7 @@
 import { Container, Graphics, Matrix, Sprite, Text, type Texture } from 'pixi.js';
 import type { ClinicDef, Decor } from '../sim/campaign';
 import { ROOMS, type RoomType } from '../sim/content';
+import { REFORMS, type Law } from '../sim/reforms';
 import { BUILD_H, ENTRANCE, H, W, type FurnitureKind } from '../sim/grid';
 import type { Room, Simulation } from '../sim/simulation';
 import { box, face, front, INK, isoX, isoY, line, mix, noise, quad, shade } from './iso';
@@ -378,6 +379,34 @@ function clinicBoard(name: string): Container {
   c.addChild(g, text);
   c.setFromMatrix(new Matrix(1, 0.5, 0, 1, isoX(10.3, BUILD_H + 1.3) - w, isoY(10.3, BUILD_H + 1.3) - w / 2 - h - 16));
   c.zIndex = 9 + BUILD_H + 1.3;
+  return c;
+}
+
+/** Wahlplakat der Liste, die gerade regiert */
+export function electionPoster(law: Law): Container | null {
+  if (law === 'none') return null;
+  const { slogan, party, color } = REFORMS[law];
+  const c = new Container();
+  const style = { fontFamily: 'Barlow Condensed', fontWeight: '600' as const };
+  const big = new Text({ text: slogan, resolution: 4, style: { ...style, fontSize: 13, lineHeight: 14, fill: 0xfff8e6 } });
+  const small = new Text({ text: party, resolution: 4, style: { ...style, fontSize: 7.5, fill: 0x33302b } });
+  const w = Math.max(big.width, small.width - 26, 62) + 40;
+  const g = new Graphics();
+  for (const x of [7, w - 10]) g.rect(x, 48, 3, 20).fill(0x7a5a3c);
+  g.rect(0, 0, w, 50).fill(color).stroke({ width: 1.5, color: INK }).rect(0.8, 37, w - 1.6, 12.2).fill(0xfff8e6);
+  // lächelt, solange der Kleber hält
+  g.moveTo(6, 37).quadraticCurveTo(7, 27, 17, 27).quadraticCurveTo(27, 27, 28, 37).closePath().fill(0x33404a);
+  g.poly([14, 27, 20, 27, 17, 34]).fill(0xfff8e6);
+  g.circle(17, 17, 9).fill(0xf0c7a0).stroke({ width: 1.2, color: INK });
+  g.moveTo(8, 15).quadraticCurveTo(9, 6, 17, 6.5).quadraticCurveTo(26, 6, 26, 15).quadraticCurveTo(20, 11, 8, 15).fill(0x5b3a29);
+  g.circle(14, 16, 1.1).circle(20, 16, 1.1).fill(INK);
+  g.moveTo(12, 20).quadraticCurveTo(17, 21, 22, 20).quadraticCurveTo(20, 24.5, 17, 24.5).quadraticCurveTo(14, 24.5, 12, 20).fill(0xffffff).stroke({ width: 0.8, color: INK });
+  big.position.set(33, 4);
+  small.position.set(6, 38.5);
+  c.addChild(g, big, small);
+  const [x, y] = [17.4, BUILD_H + 1.2];
+  c.setFromMatrix(new Matrix(1, 0.5, 0, 1, isoX(x, y), isoY(x, y) - 68));
+  c.zIndex = x + 1 + y;
   return c;
 }
 

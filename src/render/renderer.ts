@@ -5,7 +5,8 @@ import { TICK, ticketOf, type Agent, type Minister, type Patient, type Room, typ
 import { CELL_H, FOOT_Y, NECK_UP, NECK_Y, PeopleAtlas, type Face, type Pose } from './people';
 import { HALF_H, HALF_W, INK, isoX, isoY, noise, quad } from './iso';
 import { drawBed, drawBin, drawDenture, drawGhost, drawRibbon, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
-import { drawFixtures, drawGround, drawRooms } from './scenery';
+import { drawFixtures, drawGround, drawRooms, electionPoster } from './scenery';
+import type { Law } from '../sim/reforms';
 
 export type Selection = { kind: 'patient' | 'staff' | 'room' | 'inspector' | 'visitor' | 'bin'; id: number } | null;
 export interface Preview { rect: Rect; ok: boolean; doors: Door[] | null; hoverDoor: Door | null }
@@ -91,6 +92,8 @@ export class Renderer {
   /** Zähne, die gerade erst ausgeniest wurden und noch fliegen */
   private sneezed = new Set<number>();
   private fixtures: Container[] = [];
+  private poster: Container | null = null;
+  private postered: Law = 'none';
   private traffic: { sprite: Graphics; offset: number; speed: number }[] = [];
   private scenery: Container[] = [];
   private drawn: Simulation | null = null;
@@ -265,6 +268,12 @@ export class Renderer {
       });
       this.drawn = sim;
       this.drawnVersion = sim.version;
+    }
+    if (this.postered !== sim.reform) {
+      this.poster?.destroy({ children: true });
+      this.poster = electionPoster(sim.reform);
+      if (this.poster) this.objects.addChild(this.poster);
+      this.postered = sim.reform;
     }
     if (moving) this.time += dt;
     this.bars.clear();

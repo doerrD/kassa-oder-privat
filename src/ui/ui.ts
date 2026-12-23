@@ -4,6 +4,7 @@ import {
   type ApprovalRule, type BreakRule, type MinisterPlan, type QueueOrder, type Role, type RoomMode, type RoomType,
 } from '../sim/content';
 import { CAMPAIGN, CLINICS, gradeFor, GRADES, isUnlocked, type CampaignId, type GoalKind, type Grade } from '../sim/campaign';
+import { REFORMS, type ReformId } from '../sim/reforms';
 import type { Level, Sound } from '../audio/sound';
 import { readProgress, slotInfo, SLOTS, writeGentle, type SaveInfo, type Slot } from '../save';
 import type { Selection } from '../render/renderer';
@@ -89,6 +90,14 @@ export class Ui {
       case 'fax': sim.refax(n); host.sound.play('fax'); break;
       case 'risk': sim.allowRisk(n); break;
       case 'cake': sim.offerCake(); break;
+      case 'ballot': this.showBallot(); break;
+      case 'vote': {
+        const winner = sim.vote(arg as ReformId);
+        if (!winner) return;
+        host.sound.play('stamp');
+        this.showElected(winner, winner === arg);
+        break;
+      }
       case 'plan': sim.planMinister(arg as MinisterPlan); this.act('dismiss', ''); return;
       case 'mode': {
         const [id, mode] = arg.split(':');
@@ -290,6 +299,7 @@ export class Ui {
           : level < 80 ? 'Jemand hat eine Mappe mit deinem Namen angelegt.' : 'Die Mappe liegt obenauf.';
     return `<h2>Quartal ${sim.quarter.number}, Tag ${((sim.day - 1) % BALANCE.quarterDays) + 1} von ${BALANCE.quarterDays}</h2>
       ${this.quota()}
+      ${this.law()}
       <h2>Offene Bewilligungen</h2>
       ${shown.length ? shown.map(p => `<div class="application"><b>${p.name}</b><small>${this.applicationStatus(p)}</small>${this.approvalButtons(p)}</div>`).join('')
         : '<p><small>Keine. Für Entformatierungen und Zahnersatz auf Kassa braucht es einen Stempel.</small></p>'}
@@ -300,6 +310,14 @@ export class Ui {
       <h2>Aufmerksamkeit der Kassa</h2>
       <meter aria-label="Aufmerksamkeit der Kassa" min="0" max="100" low="40" high="80" optimum="0" value="${sim.inspector || sim.visitIn > 0 ? 100 : level}"></meter>
       <p><small>${mood}</small></p>`;
+  }
+
+  private law(): string {
+    const { sim } = this.host;
+    if (sim.ballot.length) return '<h2>Reform des Quartals</h2><button class="primary wide" data-do="ballot">Zur Wahlurne</button>';
+    if (sim.reform === 'none') return '';
+    const r = REFORMS[sim.reform];
+    return `<h2>Reform des Quartals</h2><p><b>${r.name}</b><br><small>${r.effect}</small></p>`;
   }
 
   private applicationStatus(p: Patient): string {
@@ -603,7 +621,7 @@ export class Ui {
   }
   showQuarter(r: QuarterReport) {
     const income = r.fromKassa + r.fromWahl + r.fromInsurance;
-    const profit = income - r.costs - r.fines;
+    const profit = income - r.costs - r.fines + r.reformMoney;
     const wait = (sum: number, count: number) => (count ? Math.round(sum / count) : null);
     const kassa = wait(r.waitKassa, r.countKassa);
     const priv = wait(r.waitPrivate, r.countPrivate);
@@ -624,7 +642,7 @@ export class Ui {
       ${bar('Kassa', kassa, 'kassa')}${bar('Privat', priv, 'private')}
       <h3>Geld</h3>
       <dl>${row('Von der Kassa', euro(r.fromKassa))}${row('Von Zusatzversicherungen', euro(r.fromInsurance))}${row('Aus Wahlarzthonoraren', euro(r.fromWahl))}
-        ${row('Personal und Betrieb', euro(-r.costs))}${r.fines ? row(r.fines > 0 ? 'Prüfbesuche, Mehlspeisen und Leihbetten' : 'Prämie für brave Kliniken', euro(-r.fines)) : ''}${row('<b>Ergebnis ohne Umbauten</b>', `<b>${euro(profit)}</b>`)}
+        ${row('Personal und Betrieb', euro(-r.costs))}${r.fines ? row(r.fines > 0 ? 'Prüfbesuche, Mehlspeisen und Leihbetten' : 'Prämie für brave Kliniken', euro(-r.fines)) : ''}${r.reform !== 'none' && r.reformMoney ? row(REFORMS[r.reform].ledger ?? REFORMS[r.reform].name, euro(r.reformMoney)) : ''}${row('<b>Ergebnis ohne Umbauten</b>', `<b>${euro(profit)}</b>`)}
         ${r.unpaid ? row('Wegen Limit nicht bezahlt', euro(r.unpaid)) : ''}${r.denied ? row('Ohne Bewilligung nicht bezahlt', euro(r.denied)) : ''}</dl>
       <h3>Menschen</h3>
       <dl>${row('Geheilt', String(r.cured))}${row('Vor Wut gegangen', String(r.angry))}${row('An der Preisliste gescheitert', String(r.priced))}${row('Als dringend verlegt', String(r.transferred))}${r.died ? row('Beim Warten verstorben', String(r.died)) : ''}${r.quit ? row('Personal, das gekündigt hat', String(r.quit)) : ''}${r.swept ? row('Müll vom Boden aufgelesen', `${r.swept} Stück`) : ''}</dl>
@@ -643,6 +661,25 @@ export class Ui {
         <dl><dt><b>Prämie</b></dt><dd><b>${euro(r.bonus)}</b></dd></dl>
         <p class="remark">Wir kommen wieder. Aus Neugier.</p>
         <button class="primary" data-do="dismiss">Unauffällig jubeln</button>`, true);
+  }
+  showBallot() {
+    const { sim } = this.host;
+    if (!sim.ballot.length) return;
+    const past = sim.pastReform === 'none' ? null : REFORMS[sim.pastReform];
+    this.dialog(`<h2>Wahltag</h2>
+      ${past ? `<h3>Was wurde aus: ${past.name}?</h3><p>${past.fate}</p>` : '<p>Das Gesundheitssystem wird reformiert. Wie, entscheidet die Mehrheit. Wie lange, entscheidet das nächste Quartal.</p>'}
+      <h3>Zur Wahl stehen</h3>
+      ${sim.ballot.map(id => { const r = REFORMS[id]; return `<button data-do="vote" data-arg="${id}" style="border-left:7px solid ${hex(r.color)}"><b>${r.party}: ${r.name}</b><small>„${r.promise}“</small><small><b>Kleingedrucktes:</b> ${r.effect}</small></button>`; }).join('')}
+      <p class="remark">Deine Stimme zählt. Manchmal gewinnt trotzdem die andere Liste.</p>`, true);
+  }
+  private showElected(id: ReformId, mine: boolean) {
+    const r = REFORMS[id];
+    this.dialog(`<h3>${mine ? 'Deine Liste hat gewonnen' : 'Es wurde die andere'}</h3>
+      <h2>${r.name}</h2>
+      <p>${mine ? `${r.party} setzt das Versprechen sofort um. Das hat alle überrascht, auch die Partei.` : `${r.party} regiert mit knapper Mehrheit und großer Erinnerungslücke.`}</p>
+      <p>${r.effect}</p>
+      <p class="remark">Gilt ein Quartal lang. Danach will es niemand gewesen sein.</p>
+      <button class="primary" data-do="dismiss">Wahlkabine verlassen</button>`);
   }
   showMinister() {
     const { sim } = this.host;

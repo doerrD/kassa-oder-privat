@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE, DENTURE_QUIPS, DISEASES, lisp, PHOTOS, ROOMS, type MinisterPlan } from '../src/sim/content';
 import { allReachable, EXIT, Grid, idx, SPAWN } from '../src/sim/grid';
 import { furnishedClinic, stressClinic } from '../src/sim/presets';
+import { REFORM_IDS, REFORMS, type ReformId } from '../src/sim/reforms';
 import { Simulation, type QuarterReport } from '../src/sim/simulation';
 
 const run = (sim: Simulation, seconds: number) => {
@@ -429,8 +430,8 @@ describe('Betrieb', () => {
       for (const [type, rect, door] of EXTRA) expect(sim.build(type, rect, door).ok).toBe(true);
       for (let i = 0; i < 6; i++) sim.hire(sim.candidates.find(c => c.role === (i % 2 ? 'doctor' : 'nurse'))!.id);
       sim.openClinic();
-      sim.day = 12;
-      while (sim.day < 24) { sim.tick(); sim.money = 500_000; }
+      sim.day = 14;
+      while (sim.day < 36) { sim.tick(); sim.money = 500_000; }
       for (const r of sim.rooms) treated[r.type] = (treated[r.type] ?? 0) + r.treated;
     }
     for (const d of Object.values(DISEASES)) expect(treated[d.room], d.name).toBeGreaterThan(8);
@@ -574,6 +575,77 @@ describe('Betrieb', () => {
 
     it('macht Sprache ohne Zähne schwer verständlich', () => {
       expect(lisp('Schöne Zähne sind Luxus.')).toBe('Föne Fähne find Luxuf.');
+    });
+  });
+
+  describe('Reformen', () => {
+    const elected = (id: ReformId, seed = 1) => {
+      const sim = furnishedClinic(seed);
+      const other = REFORM_IDS.find(r => r !== id)!;
+      do sim.ballot = [id, other]; while (sim.vote(id) !== id);
+      return sim;
+    };
+
+    it('lässt nach jedem Quartal wählen und vergisst das alte Versprechen', () => {
+      const sim = furnishedClinic(1);
+      sim.openClinic();
+      const seen: string[] = [];
+      while (seen.length < 6) {
+        sim.tick();
+        sim.money = 50_000;
+        if (!sim.ballot.length) continue;
+        expect((sim.day - 1) % BALANCE.quarterDays).toBe(0);
+        expect(sim.reform).toBe('none');
+        expect(sim.pastReform).toBe(seen.at(-1) ?? 'none');
+        expect(new Set(sim.ballot).size).toBe(2);
+        expect(sim.ballot).not.toContain(sim.pastReform);
+        seen.push(sim.vote(sim.ballot[0])!);
+        expect(sim.vote(sim.ballot[0])).toBe(null);
+      }
+      expect(sim.events.filter(e => e.type === 'ballot').length).toBe(6);
+    });
+
+    it('gewinnt meistens die eigene Liste, aber nicht immer', () => {
+      let mine = 0;
+      for (let seed = 1; seed <= 200; seed++) {
+        const sim = furnishedClinic(seed);
+        sim.ballot = ['fusion', 'digital'];
+        mine += Number(sim.vote('digital') === 'digital');
+      }
+      expect(mine).toBeGreaterThan(120);
+      expect(mine).toBeLessThan(160);
+    });
+
+    it('ändert genau das, was im Kleingedruckten steht', () => {
+      for (const id of REFORM_IDS) {
+        const sim = elected(id);
+        const change = REFORMS[id].change(BALANCE);
+        expect(sim.balance).toEqual({ ...BALANCE, ...change });
+        for (const k of Object.keys(change) as (keyof typeof BALANCE)[]) expect(change[k], `${id}: ${k}`).not.toBe(BALANCE[k]);
+      }
+      const plain = furnishedClinic(1);
+      expect(elected('bonus').dailyCosts()).toBeGreaterThan(plain.dailyCosts());
+      const desk = (s: Simulation) => s.durationOf(s.rooms.find(r => r.type === 'reception')!);
+      expect(desk(elected('digital'))).toBe(desk(plain) * 1.5);
+      expect(elected('gebuehr').spawnPatient().patience).toBe(88);
+    });
+
+    it('verbucht die Einsparung der Kassenfusion und die Ambulanzgebühr', () => {
+      const before = furnishedClinic(1);
+      before.ballot = ['fusion', 'digital'];
+      const { money } = before;
+      while (before.vote('fusion') !== 'fusion') before.ballot = ['fusion', 'digital'];
+      expect(before.money).toBe(money - 215);
+      expect(before.quarter.reformMoney).toBe(-215);
+
+      const sim = elected('gebuehr');
+      const start = sim.money - sim.quarter.reformMoney;
+      sim.openClinic();
+      run(sim, 55);
+      const q = sim.quarter;
+      expect(q.reformMoney).toBeGreaterThan(0);
+      expect(q.reformMoney % 35).toBe(0);
+      expect(sim.money - start).toBe(q.fromKassa + q.fromWahl + q.fromInsurance - q.costs - q.fines + q.reformMoney);
     });
   });
 

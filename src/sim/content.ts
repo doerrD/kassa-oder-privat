@@ -514,6 +514,14 @@ export const BALANCE = {
   sneezeChance: 0.6,
   toothSearch: 5,
   toothReputation: 1,
+  /** Stellschrauben, an denen nur Reformen drehen: Andrang, Laune beim Eintreten, Ruf je wütendem Abgang, Anmeldung, Gehälter */
+  arrivals: 1,
+  startPatience: 100,
+  angryReputation: 1.5,
+  receptionFactor: 1,
+  receptionFee: 0,
+  salaryFactor: 1,
+  reformCost: 0,
   /** Ministerbesuch: an welchem Tag jedes zweiten Quartals, Vorwarnung und Dauer der Festrede in Sekunden */
   ministerEvery: 10,
   ministerDay: 8,

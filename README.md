@@ -12,6 +12,7 @@ Eine humorvolle Kliniksimulation im Browser (TypeScript, PixiJS, Vite).
 - `src/sim/`: reine Spiellogik ohne Browser-Abhängigkeiten, zehn Schritte pro Spielsekunde
   - `content.ts`: Räume, Krankheiten, Macken, Durchsagen, Preise und Balancing
   - `campaign.ts`: Kliniken der Kampagne mit Zielen, Besonderheiten und abweichenden Werten
+  - `reforms.ts`: Reformen, die pro Quartal gewählt werden, und welche Spielwerte sie ändern
   - `grid.ts`: Raster, Wände, Wegfindung
   - `simulation.ts`: Patienten, Personal, Warteschlangen, Verlegungen und Todesfälle, Geld, Müll und Hausmeister
 - `src/render/`: isometrische Darstellung, alle Figuren und Möbel werden im Code gezeichnet

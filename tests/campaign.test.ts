@@ -25,6 +25,7 @@ const SECOND_GP: Plan = ['gp', { x: 1, y: 2, w: 3, h: 3 }, { x: 2, y: 4, dir: 2 
 
 /** Spielt vernünftig, aber ohne Tricks: baut, was gebraucht wird, und stellt passend ein */
 function manage(sim: Simulation) {
+  if (sim.ballot.length) sim.vote(sim.ballot[0]);
   const build = ([type, rect, door]: Plan) => {
     if (sim.money < sim.roomCost(type, rect) + (sim.open ? 4000 : 0)) return false;
     expect(sim.build(type, rect, door)).toEqual({ ok: true });

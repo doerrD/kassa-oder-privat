@@ -153,7 +153,7 @@ class Game implements UiHost {
     const t0 = performance.now();
     for (let i = 0; i < ticks; i++) {
       this.sim.tick();
-      if (this.sim.events.some(e => e.type === 'quarter' || e.type === 'won' || e.type === 'inspection' || e.type === 'minister' || e.type === 'photo')) break;
+      if (this.sim.events.some(e => e.type === 'quarter' || e.type === 'won' || e.type === 'inspection' || e.type === 'minister' || e.type === 'photo' || e.type === 'ballot')) break;
     }
     this.perf.simMs += performance.now() - t0;
     this.perf.ticks += ticks;
@@ -174,6 +174,7 @@ class Game implements UiHost {
         this.sound.play('paper');
         this.ui.showQuarter(e.report);
       }
+      else if (e.type === 'ballot') this.ui.showBallot();
       else if (e.type === 'minister') this.ui.showMinister();
       else if (e.type === 'photo') this.ui.showPhoto(e.result);
       else if (e.type === 'inspection') {
