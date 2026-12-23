@@ -1,54 +1,38 @@
 import { Container, Graphics, Matrix, Sprite, Text, type Texture } from 'pixi.js';
 import type { ClinicDef, Decor } from '../sim/campaign';
 import { ROOMS, type RoomType } from '../sim/content';
-import { BUILD_H, ENTRANCE, H, idx, W, type Door, type FurnitureKind, type Rect } from '../sim/grid';
+import { BUILD_H, ENTRANCE, H, W, type FurnitureKind } from '../sim/grid';
 import type { Room, Simulation } from '../sim/simulation';
-
-export const HALF_W = 32;
-export const HALF_H = 16;
-export const isoX = (x: number, y: number) => (x - y) * HALF_W;
-export const isoY = (x: number, y: number) => (x + y) * HALF_H;
-
-const WALL = 46;
-const SILL = 16;
-const LOW = 9;
-
-export function quad(g: Graphics, r: Rect): Graphics {
-  const [x0, y0, x1, y1] = [r.x - 0.5, r.y - 0.5, r.x + r.w - 0.5, r.y + r.h - 0.5];
-  return g.poly([isoX(x0, y0), isoY(x0, y0), isoX(x1, y0), isoY(x1, y0), isoX(x1, y1), isoY(x1, y1), isoX(x0, y1), isoY(x0, y1)]);
-}
-
-export function shade(color: number, f: number): number {
-  const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((color >> s) & 255) * f)));
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-}
-
-/** Quader auf Feldkoordinaten; z ist die Höhe der Unterkante in Pixeln */
-function box(g: Graphics, x: number, y: number, w: number, d: number, h: number, color: number, z = 0) {
-  const p = (a: number, b: number, up: number) => [isoX(a, b), isoY(a, b) - up];
-  const [x1, y1, t] = [x + w, y + d, z + h];
-  g.poly([...p(x, y1, z), ...p(x1, y1, z), ...p(x1, y1, t), ...p(x, y1, t)]).fill(shade(color, 0.86));
-  g.poly([...p(x1, y, z), ...p(x1, y1, z), ...p(x1, y1, t), ...p(x1, y, t)]).fill(shade(color, 0.7));
-  g.poly([...p(x, y, t), ...p(x1, y, t), ...p(x1, y1, t), ...p(x, y1, t)]).fill(color);
-}
-
-/** Fläche an der Vorderseite (Blick nach links unten) eines Quaders */
-function front(g: Graphics, x: number, w: number, y: number, z: number, h: number, color: number) {
-  g.poly([isoX(x, y), isoY(x, y) - z, isoX(x + w, y), isoY(x + w, y) - z, isoX(x + w, y), isoY(x + w, y) - z - h, isoX(x, y), isoY(x, y) - z - h]).fill(color);
-}
+import { box, face, front, INK, isoX, isoY, line, mix, noise, quad, shade } from './iso';
+import { drawVehicle } from './props';
+import { drawFloor, isDoor, WALL, wallArt, wallSegment } from './walls';
 
 const DRAW: Record<FurnitureKind, (g: Graphics) => void> = {
   counter(g) {
     box(g, -0.45, -0.3, 0.95, 0.6, 20, 0xa8683f);
-    front(g, -0.38, 0.8, 0.3, 5, 9, 0xe0a83c);
+    front(g, -0.45, 0.95, 0.3, 0, 3, 0x6b4128);
+    front(g, -0.38, 0.8, 0.3, 5, 11, 0xe0a83c);
+    front(g, -0.03, 0.08, 0.3, 6.5, 8, 0xfff8e6);
+    front(g, -0.1, 0.22, 0.3, 9.2, 2.8, 0xfff8e6);
     box(g, -0.5, -0.35, 1.05, 0.7, 3, 0xf0e3c4, 20);
-    box(g, -0.3, -0.2, 0.3, 0.35, 2, 0xffffff, 23);
-    g.ellipse(isoX(0.3, 0.1), isoY(0.3, 0.1) - 25, 4, 3).fill(0xd8b24a);
-    g.circle(isoX(0.3, 0.1), isoY(0.3, 0.1) - 29, 1.4).fill(0x33302b);
+    // Bildschirm, Blumenvase, Papier und Glocke
+    box(g, -0.42, -0.24, 0.32, 0.08, 14, 0x3d4a4a, 25);
+    front(g, -0.39, 0.26, -0.16, 28, 9, 0x9fd6c8);
+    box(g, -0.05, -0.12, 0.26, 0.32, 2, 0xffffff, 23);
+    g.ellipse(isoX(0.36, 0.12), isoY(0.36, 0.12) - 25, 4.4, 3).fill(0xd8b24a).circle(isoX(0.36, 0.12), isoY(0.36, 0.12) - 29, 1.4).fill(INK);
+    const [x, y] = [isoX(0.36, -0.22), isoY(0.36, -0.22) - 23];
+    g.roundRect(x - 2.6, y - 8, 5.2, 8, 1.5).fill(0x5b7fa6);
+    for (const [dx, dy, c] of [[-4, -13, 0xe07a9f], [0, -16, 0xf2c230], [4, -12, 0xc8452f]]) {
+      g.moveTo(x, y - 7).lineTo(x + dx, y + dy).stroke({ width: 1, color: 0x55804a });
+      g.circle(x + dx, y + dy, 2.7).fill(c).circle(x + dx, y + dy, 0.9).fill(0xfff8e6);
+    }
   },
   chair(g) {
-    box(g, -0.3, -0.3, 0.6, 0.6, 7, 0xd07a45);
-    box(g, -0.32, -0.36, 0.64, 0.1, 22, 0xb5613a);
+    for (const [x, y] of [[-0.26, 0.2], [0.2, -0.24], [0.2, 0.2]]) box(g, x, y, 0.06, 0.06, 6, 0x5c5850);
+    box(g, -0.3, -0.3, 0.6, 0.6, 3, 0xd07a45, 6);
+    box(g, -0.26, -0.24, 0.52, 0.5, 1.5, 0xe08e58, 9);
+    box(g, -0.3, -0.35, 0.6, 0.08, 15, 0xb5613a, 10);
+    front(g, -0.24, 0.48, -0.27, 13, 9, 0xd07a45);
   },
   // Mischpult mit Trichter
   studio(g) {
@@ -100,8 +84,10 @@ const DRAW: Record<FurnitureKind, (g: Graphics) => void> = {
     box(g, -0.32, -0.18, 0.16, 0.16, 5, 0x5b7fa6, 46);
   },
   sofa(g) {
-    box(g, -0.32, -0.42, 0.64, 0.84, 7, 0x5f8d86);
-    box(g, -0.44, -0.44, 0.16, 0.88, 21, 0x4a756f);
+    box(g, -0.32, -0.44, 0.66, 0.88, 6, 0x4a756f);
+    box(g, -0.26, -0.36, 0.6, 0.72, 3.5, 0x78a69e, 6);
+    box(g, -0.44, -0.46, 0.18, 0.92, 22, 0x4a756f);
+    box(g, -0.24, -0.3, 0.08, 0.3, 10, 0xf2c230, 9);
   },
   kitchen(g) {
     box(g, -0.45, -0.4, 0.9, 0.55, 18, 0xe9dfc6);
@@ -152,21 +138,53 @@ const DRAW: Record<FurnitureKind, (g: Graphics) => void> = {
     g.circle(-16, -32, 3.2).fill(0xd8402b);
   },
   plant(g) {
-    box(g, -0.18, -0.18, 0.36, 0.36, 11, 0xc06a45);
-    for (const [x, y, c] of [[-9, -23, 0x55804a], [9, -24, 0x4a7442], [0, -33, 0x6d9a58], [-5, -29, 0x5f8d50], [6, -31, 0x55804a]]) {
-      g.ellipse(x, y, 5, 10).fill(c);
+    g.poly([-8, -13, 8, -13, 6, 2, -6, 2]).fill(0xc06a45);
+    g.poly([1.5, -13, 8, -13, 6, 2, 1.5, 2]).fill(0x9f5334);
+    g.roundRect(-9.5, -16, 19, 4.6, 1.5).fill(0xd07f58);
+    g.ellipse(0, -15.6, 7.6, 1.8).fill(0x4a3222);
+    for (const [x, y, tilt, c] of [[-12, -26, -0.75, 0x4a7442], [12, -27, 0.75, 0x44703e], [-7, -36, -0.35, 0x5f8d50], [8, -37, 0.4, 0x55804a], [0, -41, 0, 0x6d9a58], [-4, -26, -0.2, 0x6d9a58], [5, -26, 0.25, 0x5f8d50]]) {
+      const [dx, dy] = [Math.sin(tilt), -Math.cos(tilt)];
+      const [bx, by] = [x - dx * 11, y - dy * 11];
+      const [ex, ey] = [x + dx * 11, y + dy * 11];
+      g.moveTo(bx, by).quadraticCurveTo(x - dy * 8.5, y + dx * 8.5, ex, ey).quadraticCurveTo(x + dy * 8.5, y - dx * 8.5, bx, by).fill(c);
+      g.moveTo(bx, by).lineTo(ex - dx * 3, ey - dy * 3).stroke({ width: 0.9, color: 0xcfe0a8, alpha: 0.6 });
     }
   },
 };
 
-/** Boden, Vorplatz und Außenhaut: ändert sich nie */
+/** Grundfläche für den Schlagschatten: x, y, Breite, Tiefe */
+const FOOTPRINT: Partial<Record<FurnitureKind, [number, number, number, number]>> = {
+  chair: [-0.3, -0.34, 0.6, 0.64], sofa: [-0.42, -0.44, 0.76, 0.88], plant: [-0.2, -0.2, 0.4, 0.4], clock: [-0.3, -0.28, 0.6, 0.56],
+};
+function shadow(g: Graphics, kind: FurnitureKind, x: number, y: number) {
+  const [dx, dy, w, d] = FOOTPRINT[kind] ?? [-0.45, -0.34, 0.9, 0.68];
+  const long = kind === 'chair' || kind === 'sofa' ? 0.16 : 0.3;
+  for (const k of [1, 0.55]) {
+    const s = long * k;
+    face(g, [[x + dx, y + dy + d + 0.05 * k], [x + dx + w, y + dy + d + 0.05 * k], [x + dx + w + s, y + dy + d - 0.1], [x + dx + w + s, y + dy + 0.12], [x + dx + w, y + dy], [x + dx, y + dy]], { color: INK, alpha: 0.1 });
+  }
+}
+
 /** Was rund ums Haus herumsteht, gezeichnet um den Nullpunkt */
 const DECOR: Record<Decor, (g: Graphics, n: number) => void> = {
   tree(g, n) {
     const s = 1 + (n % 3) * 0.18;
-    g.ellipse(4, 2, 20 * s, 8 * s).fill({ color: 0x33302b, alpha: 0.14 });
-    g.rect(-3, -18, 6, 19).fill(0x7a5a3c);
-    g.circle(0, -34 * s, 18 * s).fill(0x5d8a4e).circle(-9 * s, -27 * s, 12 * s).fill(0x6b9a58).circle(7 * s, -41 * s, 9 * s).fill(0x78a863);
+    g.ellipse(8, 2, 24 * s, 9 * s).fill({ color: 0x33302b, alpha: 0.14 });
+    g.poly([-3, -20, 3, -20, 5, 2, -5, 2]).fill(0x7a5a3c);
+    g.poly([0.5, -20, 3, -20, 5, 2, 1, 2]).fill(0x5f442c);
+    if (n % 4 === 3) {
+      // Fichte
+      for (const [y, w] of [[-14, 21], [-29, 17], [-44, 12]]) {
+        g.poly([-w * s, y * s, w * s, y * s, 0, (y - 24) * s]).fill(0x3f7050);
+        g.poly([-w * s, y * s, 0, (y - 24) * s, -w * 0.15 * s, y * s]).fill(0x528562);
+      }
+      return;
+    }
+    g.circle(0, -34 * s, 18 * s).circle(12 * s, -27 * s, 11 * s).fill(0x4f7a43);
+    g.circle(-3 * s, -36 * s, 16 * s).circle(-10 * s, -27 * s, 11.5 * s).fill(0x5d8a4e);
+    g.circle(-5 * s, -41 * s, 10 * s).circle(6 * s, -45 * s, 7 * s).fill(0x74a35e);
+    g.circle(-8 * s, -44 * s, 4.5 * s).fill({ color: 0xb5d08a, alpha: 0.65 });
+    if (n % 4 === 1) for (const [x, y] of [[-12, -30], [-3, -38], [7, -31], [2, -48], [12, -38]]) g.circle(x * s, y * s, 2.2).fill(0xd8402b);
   },
   hay(g, n) {
     g.ellipse(4, 3, 24, 9).fill({ color: 0x33302b, alpha: 0.14 });
@@ -175,11 +193,7 @@ const DECOR: Record<Decor, (g: Graphics, n: number) => void> = {
     front(g, -0.42, 0.84, 0.3, 6, 2, 0xa8432c);
   },
   car(g, n) {
-    const color = [0xb5573c, 0x5b7fa6, 0xe9dfc6, 0x6f8a5e][n % 4];
-    box(g, -0.75, -0.42, 1.5, 0.84, 3, 0x33302b);
-    box(g, -0.8, -0.44, 1.6, 0.88, 10, color, 3);
-    box(g, -0.4, -0.38, 0.85, 0.76, 9, 0xbfd6d4, 13);
-    box(g, -0.36, -0.36, 0.77, 0.72, 2, color, 22);
+    drawVehicle(g, 'car', [0xb5573c, 0x5b7fa6, 0xe9dfc6, 0x6f8a5e][n % 4]);
   },
   topiary(g) {
     g.ellipse(3, 3, 18, 7).fill({ color: 0x33302b, alpha: 0.14 });
@@ -203,54 +217,207 @@ const DECOR: Record<Decor, (g: Graphics, n: number) => void> = {
   },
 };
 /** hinter dem Haus und auf der Wiese davor, wo weder Weg noch Straße verläuft */
-const DECOR_SPOTS = [[1, -4], [5, -3], [10, -5], [14, -3], [18, -5], [23, -3], [-4, 0], [-3, 4], [-5, 8], [-3, 12], [-4, 16], [3, 19.4], [7, 19.4], [18, 19.4], [22, 19.4]];
+const DECOR_SPOTS = [[1, -4], [5, -3], [10, -5], [14, -3], [18, -5], [23, -3], [-4, 0], [-3, 4], [-5, 8], [-3, 12], [-4, 16], [1, 19.4], [5, 19.4], [18, 19.4], [22, 19.4]];
 
-export function drawGround({ lawn, tiles, decor }: ClinicDef): Container {
-  const g = new Graphics();
-  quad(g, { x: -7, y: -7, w: W + 14, h: H + 12 }).fill(lawn);
-  quad(g, { x: -7, y: H - 2, w: W + 14, h: 4 }).fill(0x6f706b);
-  for (let x = -6; x < W + 6; x += 3) quad(g, { x, y: H - 0.1, w: 1.4, h: 0.16 }).fill(0xe8dfc6);
-  quad(g, { x: ENTRANCE[0] - 0.3, y: BUILD_H, w: 2.6, h: H - BUILD_H - 2 }).fill(0xd9ccab);
-  quad(g, { x: -0.35, y: -0.35, w: W + 0.7, h: BUILD_H + 0.7 }).fill(0xa99c80);
-  quad(g, { x: 0, y: 0, w: W, h: BUILD_H }).fill(tiles[0]);
-  for (let y = 0; y < BUILD_H; y++) {
-    for (let x = y % 2; x < W; x += 2) quad(g, { x, y, w: 1, h: 1 }).fill(tiles[1]);
-  }
-  quad(g, { x: ENTRANCE[0], y: BUILD_H - 0.9, w: 2, h: 0.8 }).fill(0xb5573c);
-  const all = new Container();
-  all.addChild(g);
-  DECOR_SPOTS.map(([x, y], n) => ({ x, y, n })).sort((a, b) => a.x + a.y - b.x - b.y).forEach(({ x, y, n }) => {
+/** Straße reicht über den Bildrand hinaus */
+const ROAD = { from: -46, length: W + 92 };
+
+function plantDecor(decor: Decor, where: (y: number) => boolean): Graphics[] {
+  return DECOR_SPOTS.flatMap(([x, y], n) => {
+    if (!where(y)) return [];
     const d = new Graphics();
     DECOR[decor](d, n);
     d.position.set(isoX(x, y), isoY(x, y));
-    all.addChild(d);
+    d.zIndex = x + y;
+    return [d];
   });
+}
+
+export function drawGround({ lawn, tiles, decor }: ClinicDef): Container {
+  const g = new Graphics();
+  // Wiese: Flecken, Büschel und Blumen
+  const free = (x: number, y: number) => y < H - 3.4 && !(x > -1.4 && x < W + 0.8 && y > -3.6 && y < BUILD_H + 0.9) && !(x > ENTRANCE[0] - 1.4 && x < ENTRANCE[1] + 1.6 && y > BUILD_H - 1);
+  for (let n = 0; n < 70; n++) {
+    const [x, y] = [noise(n) * (W + 50) - 25, noise(n + 500) * (H + 26) - 26];
+    g.ellipse(isoX(x, y), isoY(x, y), 60 + noise(n + 90) * 110, 24 + noise(n + 91) * 36).fill({ color: n % 2 ? 0xffffff : 0x2f4a24, alpha: 0.045 });
+  }
+  for (let n = 0; n < 420; n++) {
+    const [x, y] = [noise(n * 3 + 1) * (W + 44) - 22, noise(n * 3 + 2) * (H + 20) - 20];
+    if (!free(x, y)) continue;
+    const [sx, sy] = [isoX(x, y), isoY(x, y)];
+    if (n % 5) {
+      g.moveTo(sx - 4, sy - 5).lineTo(sx - 1, sy).lineTo(sx, sy - 7).moveTo(sx + 1, sy).lineTo(sx + 5, sy - 5).stroke({ width: 1.5, color: shade(lawn, n % 2 ? 0.8 : 0.88), cap: 'round' });
+    } else for (let i = 0; i < 3; i++) {
+      const [fx, fy] = [sx + (i - 1) * 7, sy + (i % 2) * 5];
+      g.moveTo(fx, fy).lineTo(fx, fy - 5).stroke({ width: 1, color: shade(lawn, 0.7) });
+      g.circle(fx, fy - 6, 2.1).fill([0xfffaf0, 0xf2c230, 0xe07a9f, 0xb79ad0][n % 4]).circle(fx, fy - 6, 0.8).fill(0xd8902b);
+    }
+  }
+  // Gehsteige und Straße
+  for (const y of [H - 2.6, H + 2]) {
+    quad(g, { x: ROAD.from, y, w: ROAD.length, h: 0.6 }).fill(0xc9c0a8);
+    for (let x = ROAD.from; x < ROAD.from + ROAD.length; x += 1) line(g, x, y - 0.5, x, y + 0.1, { width: 1, color: 0xa89f88, alpha: 0.7 });
+  }
+  quad(g, { x: ROAD.from, y: H - 2, w: ROAD.length, h: 4 }).fill(0x6f706b);
+  quad(g, { x: ROAD.from, y: H - 2, w: ROAD.length, h: 0.12 }).fill(0xe3dcc8);
+  quad(g, { x: ROAD.from, y: H - 1.88, w: ROAD.length, h: 0.16 }).fill(0x565752);
+  for (let n = 0; n < 46; n++) {
+    const [x, y] = [ROAD.from + noise(n + 40) * ROAD.length, H - 1.6 + noise(n + 77) * 3];
+    if (n % 9 === 0) g.ellipse(isoX(x, y), isoY(x, y), 13, 6.5).fill(0x5b5c57).stroke({ width: 1.5, color: 0x4a4b47 });
+    else g.ellipse(isoX(x, y), isoY(x, y), 30 + noise(n) * 40, 7 + noise(n + 3) * 8).fill({ color: n % 2 ? 0x000000 : 0xffffff, alpha: 0.035 });
+  }
+  for (let x = ROAD.from; x < ROAD.from + ROAD.length; x += 3) quad(g, { x, y: H - 0.1, w: 1.4, h: 0.16 }).fill(0xe8dfc6);
+  for (let i = 0; i < 7; i++) quad(g, { x: ENTRANCE[0] - 0.2, y: H - 1.72 + i * 0.53, w: 2.4, h: 0.3 }).fill(0xf0e9d8);
+  // Zugang mit Platten
+  quad(g, { x: ENTRANCE[0] - 0.3, y: BUILD_H, w: 2.6, h: H - BUILD_H - 2 }).fill(0xd9ccab);
+  for (let i = 0; i < 6; i++) {
+    const y = BUILD_H - 0.5 + i * 0.5;
+    line(g, ENTRANCE[0] - 0.8, y, ENTRANCE[1] + 0.8, y, { width: 1.2, color: 0xb5a680 });
+    for (let x = ENTRANCE[0] - 0.8 + (i % 2) * 0.43; x < ENTRANCE[1] + 0.8; x += 0.87) line(g, x, y, x, y + 0.5, { width: 1.2, color: 0xb5a680 });
+  }
+  for (const x of [ENTRANCE[0] - 0.86, ENTRANCE[1] + 0.8]) face(g, [[x, BUILD_H - 0.1], [x + 0.08, BUILD_H - 0.1], [x + 0.08, H - 2.6], [x, H - 2.6]], 0xb0a27f);
+
+  // Fundament und Fliesen
+  quad(g, { x: -0.35, y: -0.35, w: W + 0.85, h: BUILD_H + 0.85 }).fill(0x9b8e73);
+  quad(g, { x: 0, y: 0, w: W, h: BUILD_H }).fill(tiles[0]);
+  for (let y = 0; y < BUILD_H; y++) {
+    for (let x = 0; x < W; x++) {
+      if ((x + y) % 2 === 0) quad(g, { x, y, w: 1, h: 1 }).fill(tiles[1]);
+      const n = noise(x * 31 + y * 57);
+      if (n > 0.72) quad(g, { x, y, w: 1, h: 1 }).fill({ color: n > 0.86 ? 0xffffff : 0x6b5a38, alpha: 0.055 });
+      if (n < 0.018) {
+        // Sprung in der Fliese, Reparatur ist beantragt
+        const [sx, sy, m] = [isoX(x, y), isoY(x, y), noise(x + y * 3) > 0.5 ? 1 : -1];
+        g.moveTo(sx - 12 * m, sy - 3).lineTo(sx - 3 * m, sy + 1).lineTo(sx + 2 * m, sy - 3).lineTo(sx + 11 * m, sy + 3).moveTo(sx - 3 * m, sy + 1).lineTo(sx - 5 * m, sy + 6).stroke({ width: 1, color: shade(tiles[1], 0.78) });
+      }
+    }
+  }
+  const joint = { width: 0.8, color: shade(tiles[1], 0.86), alpha: 0.7 };
+  for (let x = 1; x < W; x++) line(g, x - 0.5, -0.5, x - 0.5, BUILD_H - 0.5, joint);
+  for (let y = 1; y < BUILD_H; y++) line(g, -0.5, y - 0.5, W - 0.5, y - 0.5, joint);
+  quad(g, { x: ENTRANCE[0], y: BUILD_H - 1.05, w: 2, h: 0.95 }).fill(0x8f4230);
+  quad(g, { x: ENTRANCE[0] + 0.08, y: BUILD_H - 0.97, w: 1.84, h: 0.79 }).fill(0xb5573c);
+  for (let i = 0; i < 4; i++) quad(g, { x: ENTRANCE[0] + 0.08, y: BUILD_H - 0.9 + i * 0.19, w: 1.84, h: 0.05 }).fill(0xc96f52);
+
+  const all = new Container();
+  all.addChild(g);
+  all.addChild(...plantDecor(decor, y => y < BUILD_H).sort((a, b) => a.zIndex - b.zIndex), outerWalls(tiles));
+  const parked = new Graphics();
+  drawVehicle(parked, 'ambulance', 0);
+  parked.position.set(isoX(19, H - 1.7), isoY(19, H - 1.7));
+  all.addChild(parked);
   return all;
 }
 
-interface Segment { x: number; y: number; along: 'x' | 'y'; back: boolean; door: boolean }
-
-function wallSegment(s: Segment, color: number): Graphics {
+const OUTER = 64;
+/** Die beiden hinteren Außenwände mit Fenstern, samt Licht auf dem Boden */
+function outerWalls(tiles: [number, number]): Graphics {
   const g = new Graphics();
-  const [x2, y2] = s.along === 'x' ? [s.x + 1, s.y] : [s.x, s.y + 1];
-  const strip = (from: number, to: number, c: number, alpha = 1) =>
-    g.poly([isoX(s.x, s.y), isoY(s.x, s.y) - from, isoX(x2, y2), isoY(x2, y2) - from, isoX(x2, y2), isoY(x2, y2) - to, isoX(s.x, s.y), isoY(s.x, s.y) - to]).fill({ color: c, alpha });
-  const tone = shade(color, s.along === 'x' ? 1.05 : 0.88);
-  if (s.door) {
-    const top = s.back ? WALL : 20;
-    for (const [x, y] of [[s.x, s.y], [x2, y2]]) g.rect(isoX(x, y) - 1.5, isoY(x, y) - top, 3, top).fill(shade(color, 0.55));
-    if (s.back) strip(WALL - 5, WALL, shade(color, 0.6));
-  } else if (s.back) {
-    strip(0, SILL, tone);
-    strip(SILL, WALL, 0xe4f1ea, 0.42);
-    strip(SILL, SILL + 2, shade(color, 0.7));
-    strip(WALL - 4, WALL, shade(color, 0.75));
-  } else {
-    strip(0, LOW, tone);
-    strip(LOW - 2, LOW, shade(color, 0.7));
+  const plaster = mix(tiles[0], 0xffffff, 0.35);
+  for (const along of ['x', 'y'] as const) {
+    const length = along === 'x' ? W : BUILD_H;
+    const at = (t: number, up: number, depth = 0): [number, number, number] => (along === 'x' ? [t - 0.5, -0.5 + depth, up] : [-0.5 + depth, t - 0.5, up]);
+    const tone = shade(plaster, along === 'x' ? 0.97 : 0.87);
+    const strip = (t0: number, t1: number, from: number, to: number, fill: number, alpha = 1) =>
+      face(g, [at(t0, from), at(t1, from), at(t1, to), at(t0, to)], { color: fill, alpha });
+    strip(0, length, 0, OUTER, tone);
+    strip(0, length, 0, 20, mix(tone, 0x4f9a94, 0.3));
+    strip(0, length, 20, 22, mix(tone, 0x1f5c57, 0.6));
+    strip(0, length, 0, 4, shade(tone, 0.62));
+    for (let t = 1; t + 1 < length; t += 3) {
+      strip(t - 0.08, t + 1.08, 27, 56, shade(plaster, 0.72));
+      strip(t, t + 1, 29, 54, 0xb9dbe2);
+      strip(t, t + 1, 29, 36, 0x9cc29a);
+      face(g, [at(t + 0.12, 29), at(t + 0.3, 29), at(t + 0.62, 54), at(t + 0.44, 54)], { color: 0xffffff, alpha: 0.4 });
+      strip(t + 0.47, t + 0.53, 29, 54, 0xfffaf0);
+      strip(t, t + 1, 44, 45.5, 0xfffaf0);
+      face(g, [at(t - 0.1, 28), at(t + 1.1, 28), at(t + 1.1, 28, 0.12), at(t - 0.1, 28, 0.12)], 0xfffaf0);
+      // Sonnenflecken
+      if (along === 'x') for (const [a, b] of [[0.05, 0.45], [0.55, 0.95]]) face(g, [at(t + a, 0, 0.5), at(t + b, 0, 0.5), at(t + b + 0.7, 0, 2.3), at(t + a + 0.7, 0, 2.3)], { color: 0xfffbe0, alpha: 0.3 });
+    }
+    face(g, [at(0, 0), at(length, 0), at(length, 0, 0.3), at(0, 0, 0.3)], { color: INK, alpha: 0.08 });
+    // Mauerkrone
+    face(g, [at(along === 'x' ? -0.3 : 0, OUTER), at(length, OUTER), at(length, OUTER, -0.3), at(-0.3, OUTER, -0.3)], mix(plaster, 0xffffff, 0.5));
+    strip(0, length, OUTER - 3, OUTER, shade(plaster, 0.78));
   }
-  g.zIndex = (s.x + x2) / 2 + (s.y + y2) / 2;
   return g;
+}
+
+/** Tafel am Zugang mit dem Namen des Hauses */
+function clinicBoard(name: string): Container {
+  const c = new Container();
+  const title = name === 'Freies Spiel' ? 'Kassa oder Privat?' : name;
+  const text = new Text({
+    text: title.replace(' ', '\n'), resolution: 4,
+    style: { fontFamily: 'Barlow Condensed', fontWeight: '600', fontSize: 15, lineHeight: 16, fill: 0xfff8e6 },
+  });
+  const [w, h] = [text.width + 34, text.height + 10];
+  const g = new Graphics();
+  for (const x of [8, w - 11]) g.rect(x, h - 2, 3.5, 20).fill(0x5c5850);
+  g.roundRect(0, 0, w, h, 3).fill(0x1f5c57).stroke({ width: 2, color: 0xfff8e6 });
+  g.rect(13, h / 2 - 9, 5, 18).rect(6.5, h / 2 - 2.5, 18, 5).fill(0xf2c230);
+  text.position.set(29, 5);
+  c.addChild(g, text);
+  c.setFromMatrix(new Matrix(1, 0.5, 0, 1, isoX(10.3, BUILD_H + 1.3) - w, isoY(10.3, BUILD_H + 1.3) - w / 2 - h - 16));
+  c.zIndex = 9 + BUILD_H + 1.3;
+  return c;
+}
+
+/** Was vor den Figuren stehen kann: Brüstung mit Hecke, Portal, Tafel, Laternen und Bäume am Gehsteig. Hängt nur an der Klinik. */
+export function drawFixtures({ tiles, decor, name }: ClinicDef): Container[] {
+  const made: Container[] = [...plantDecor(decor, y => y >= BUILD_H), clinicBoard(name)];
+  const add = (z: number) => {
+    const g = new Graphics();
+    g.zIndex = z;
+    made.push(g);
+    return g;
+  };
+  const plaster = mix(tiles[0], 0xffffff, 0.35);
+  const [ey, ex] = [BUILD_H - 0.36, W - 0.36];
+  const hedge = (g: Graphics, x: number, y: number, n: number) => {
+    const [sx, sy] = [isoX(x, y), isoY(x, y)];
+    g.ellipse(sx, sy - 5, 12, 8.5).fill(0x44703e).ellipse(sx - 2, sy - 7.5, 9, 5.5).fill(0x5d8a4e);
+    if (noise(n) > 0.45) g.circle(sx - 5, sy - 7, 1.9).circle(sx + 4, sy - 5, 1.9).fill([0xe07a9f, 0xfffaf0, 0xf2c230][n % 3]);
+  };
+  for (let x = 0; x < W; x++) {
+    if (ENTRANCE.includes(x)) continue;
+    const g = add(x + ey + 0.1);
+    face(g, [[x - 0.5, ey], [x + 0.5, ey], [x + 0.5, ey, 12], [x - 0.5, ey, 12]], shade(plaster, 0.86));
+    face(g, [[x - 0.5, ey, 12], [x + 0.5, ey, 12], [x + 0.5, ey - 0.16, 12], [x - 0.5, ey - 0.16, 12]], mix(plaster, 0xffffff, 0.5));
+    for (const k of [-0.32, 0, 0.32]) hedge(g, x + k, ey + 0.24, x * 7 + Math.round(k * 3));
+  }
+  for (let y = 0; y < BUILD_H; y++) {
+    const g = add(ex + y + 0.1);
+    face(g, [[ex, y - 0.5], [ex, y + 0.5], [ex, y + 0.5, 12], [ex, y - 0.5, 12]], shade(plaster, 0.7));
+    face(g, [[ex, y - 0.5, 12], [ex, y + 0.5, 12], [ex - 0.16, y + 0.5, 12], [ex - 0.16, y - 0.5, 12]], mix(plaster, 0xffffff, 0.5));
+    for (const k of [-0.32, 0, 0.32]) hedge(g, ex + 0.24, y + k, y * 11 + Math.round(k * 3));
+  }
+  // Portal: hoch genug, dass niemand dahinter verschwindet
+  const [x0, x1] = [ENTRANCE[0] - 0.5, ENTRANCE[1] + 0.5];
+  for (const x of [x0 - 0.1, x1 - 0.1]) box(add(x + ey + 0.2), x, ey - 0.12, 0.2, 0.2, 62, plaster);
+  const beam = add(W + BUILD_H);
+  box(beam, x0 - 0.2, ey - 0.16, 2.4, 0.3, 15, 0x1f5c57, 62);
+  const label = new Container();
+  const text = new Text({ text: 'EINGANG', resolution: 4, style: { fontFamily: 'Barlow Condensed', fontWeight: '600', fontSize: 12, letterSpacing: 1.2, fill: 0xfff8e6 } });
+  label.addChild(new Graphics().rect(0, 2.5, 3.4, 10).rect(-3.3, 5.8, 10, 3.4).fill(0xf2c230), text);
+  text.position.set(13, 0);
+  label.setFromMatrix(new Matrix(1, 0.5, 0, 1, isoX(x0 - 0.2, ey + 0.14) + 9, isoY(x0 - 0.2, ey + 0.14) - 72));
+  label.zIndex = W + BUILD_H + 1;
+  made.push(label);
+  // Laternen und Bank am Zugang
+  for (const x of [x0 - 0.75, x1 + 0.75]) {
+    const g = add(x + BUILD_H + 1.6);
+    const [sx, sy] = [isoX(x, BUILD_H + 1.6), isoY(x, BUILD_H + 1.6)];
+    g.ellipse(sx + 5, sy, 10, 4).fill({ color: INK, alpha: 0.14 });
+    g.rect(sx - 4, sy - 4, 8, 5).rect(sx - 1.6, sy - 58, 3.2, 56).fill(0x3d4a4a);
+    g.circle(sx, sy - 63, 12).fill({ color: 0xfff1b8, alpha: 0.28 }).circle(sx, sy - 63, 6.5).fill(0xfff3c8).stroke({ width: 1.4, color: 0x3d4a4a });
+  }
+  const bench = add(x1 + 2.4 + BUILD_H + 1);
+  box(bench, x1 + 1.5, BUILD_H + 0.9, 0.08, 0.34, 7, 0x3d4a4a);
+  box(bench, x1 + 2.7, BUILD_H + 0.9, 0.08, 0.34, 7, 0x3d4a4a);
+  box(bench, x1 + 1.4, BUILD_H + 0.85, 1.5, 0.4, 3, 0xb07a4a, 7);
+  box(bench, x1 + 1.4, BUILD_H + 0.8, 1.5, 0.07, 9, 0xb07a4a, 13);
+  return made;
 }
 
 /** Baut alle Räume neu auf. Wird nur nach einem Umbau aufgerufen. */
@@ -264,9 +431,16 @@ export function drawRooms(sim: Simulation, floor: Container, objects: Container,
   for (const room of sim.rooms) {
     const { rect: r, door } = room;
     const def = ROOMS[room.type];
-    quad(f, r).fill({ color: def.color, alpha: def.open ? 0.3 : 0.42 });
-    if (def.open) quad(f, r).stroke({ width: 2, color: shade(def.color, 0.8), alpha: 0.7 });
-    if (door) quad(f, { x: door.x - 0.3 + 0.0, y: door.y - 0.3, w: 1.6 - 1, h: 1.6 - 1 }).fill({ color: shade(def.color, 0.6), alpha: 0.5 });
+    if (def.open) {
+      // Teppich mit Bordüre
+      quad(f, r).fill({ color: def.color, alpha: 0.42 }).stroke({ width: 2.5, color: shade(def.color, 0.75), alpha: 0.8 });
+      quad(f, { x: r.x + 0.13, y: r.y + 0.13, w: r.w - 0.26, h: r.h - 0.26 }).stroke({ width: 1.5, color: 0xfffaf0, alpha: 0.7 });
+    } else drawFloor(f, room, def.color);
+    if (door) {
+      quad(f, { x: door.x + 0.18, y: door.y + 0.18, w: 0.64, h: 0.64 }).fill(shade(def.color, 0.55));
+      quad(f, { x: door.x + 0.25, y: door.y + 0.25, w: 0.5, h: 0.5 }).stroke({ width: 1.4, color: mix(def.color, 0xffffff, 0.5) });
+    }
+    for (const item of room.layout.furniture) shadow(f, item.kind, item.x, item.y);
 
     for (const item of room.layout.furniture) {
       const g = new Graphics();
@@ -284,14 +458,13 @@ export function drawRooms(sim: Simulation, floor: Container, objects: Container,
       add(wallSegment({ x: r.x - 0.5, y: y - 0.5, along: 'y', back: true, door: isDoor(door, r.x, y, 3) }, def.color));
       add(wallSegment({ x: r.x + r.w - 0.5, y: y - 0.5, along: 'y', back: false, door: isDoor(door, r.x + r.w - 1, y, 1) }, def.color));
     }
+    wallArt(room).forEach(add);
     add(roomSign(room));
-    const face = portrait(room.type);
-    if (face) add(emblem(room, face));
+    const patient = portrait(room.type);
+    if (patient) add(emblem(room, patient));
   }
   return made;
 }
-
-const isDoor = (d: Door | null, x: number, y: number, dir: number) => !!d && idx(d.x, d.y) === idx(x, y) && d.dir === dir;
 
 /** Porträt links neben dem Schild: Wer so aussieht, ist hier richtig */
 function emblem(room: Room, face: Texture): Container {

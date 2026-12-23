@@ -1,6 +1,7 @@
 import {
-  BALANCE, BREAK_RULES, EGO_STEPS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS, LAST_NAMES, ROLES, ROOMS, TRAITS,
-  type ApprovalRule, type BreakRule, type DiseaseId, type Finding, type QueueOrder, type Role, type RoomMode, type RoomType, type Urgency,
+  BALANCE, BREAK_RULES, EGO_STEPS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS,
+  JANITOR_GRUMBLES, JANITOR_RESTS, JANITOR_WET, LAST_NAMES, LITTER_KINDS, ROLES, ROOMS, TRAITS,
+  type ApprovalRule, type BreakRule, type DiseaseId, type Finding, type LitterKind, type QueueOrder, type Role, type RoomMode, type RoomType, type Urgency,
 } from './content';
 import { balanceOf, CLINICS, type ClinicDef, type ClinicId, type GoalKind } from './campaign';
 import {
@@ -22,6 +23,8 @@ export interface Agent {
   next: number;
   target: number;
   look: number;
+  /** liegt noch so viele Sekunden am Boden */
+  slip: number;
 }
 
 export type PatientState = 'queue' | 'called' | 'inRoom' | 'leaving';
@@ -54,6 +57,8 @@ export interface Patient extends Agent {
   patience: number;
   seat: number;
   thought: string;
+  /** Sekunden, bis wieder etwas weggeworfen wird */
+  trashIn: number;
   outcome: 'cured' | 'failed' | 'angry' | 'priced' | 'transferred' | null;
 }
 
@@ -80,7 +85,17 @@ export interface Staff extends Agent, Omit<Candidate, 'id' | 'name' | 'look'> {
   sendBreak: boolean;
   /** hat gekündigt und ist auf dem Weg hinaus */
   quitting: boolean;
+  /** nur Hausmeister: Müll oder Mülleimer in Arbeit (ID), Fortschritt und Restzeit am Besenstiel */
+  chore: number;
+  work: number;
+  lean: number;
+  thought: string;
 }
+
+/** ox, oy: Lage auf dem Feld */
+export interface Litter { id: number; tile: number; kind: LitterKind; ox: number; oy: number }
+/** Steht am Rand eines Felds und versperrt niemandem den Weg */
+export interface Bin { id: number; tile: number; fill: number }
 
 export interface Room extends Placement {
   id: number;
@@ -132,6 +147,8 @@ export interface QuarterReport {
   transferred: number;
   /** Kündigungen */
   quit: number;
+  /** vom Boden aufgelesen */
+  swept: number;
   waitKassa: number;
   waitPrivate: number;
   countKassa: number;
@@ -139,29 +156,32 @@ export interface QuarterReport {
 }
 const newQuarter = (number: number): QuarterReport => ({
   number, fromKassa: 0, fromWahl: 0, fromInsurance: 0, costs: 0, fines: 0, denied: 0, kassaCases: 0, unpaid: 0,
-  cured: 0, angry: 0, priced: 0, transferred: 0, quit: 0, waitKassa: 0, waitPrivate: 0, countKassa: 0, countPrivate: 0,
+  cured: 0, angry: 0, priced: 0, transferred: 0, quit: 0, swept: 0, waitKassa: 0, waitPrivate: 0, countKassa: 0, countPrivate: 0,
 });
 
 /** Anlässe für Geräusche; was davon wie klingt, entscheidet src/audio */
-export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop';
+export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop' | 'slip' | 'sweep' | 'grumble';
 
 export type SimEvent =
   | { type: 'cue'; cue: SimCue }
   | { type: 'quarter'; report: QuarterReport }
   | { type: 'announce'; text: string }
-  | { type: 'float'; x: number; y: number; text: string; tone: 'good' | 'bad'; cue?: SimCue }
+  | { type: 'float'; x: number; y: number; text: string; tone: 'good' | 'bad' | 'plain'; cue?: SimCue }
+  /** etwas fliegt Richtung Mülleimer */
+  | { type: 'toss'; x: number; y: number; bin: number; kind: LitterKind }
   | { type: 'inspection'; result: InspectionResult }
   | { type: 'won' }
   | { type: 'bankrupt' };
 
 export type BuildResult = { ok: true } | { ok: false; reason: string };
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 /** Felder, die unverändert in den Spielstand wandern. Neue Zustände hier ergänzen. */
 const PLAIN_FIELDS = [
   'money', 'reputation', 'day', 'dayTime', 'open', 'over', 'won', 'cured', 'lost', 'order', 'quarter',
   'approvalRule', 'breakRule', 'attention', 'visitIn', 'candidates', 'queues', 'nextId', 'seed', 'spawnIn', 'assignIn',
   'announceIn', 'clock', 'freeSeats', 'skips', 'riskCases', 'clinic', 'curedKassa', 'cleanVisits',
+  'litter', 'bins', 'wet',
 ] as const;
 
 /** Hebt ältere Spielstände auf das aktuelle Format */
@@ -186,8 +206,16 @@ function migrate(d: Record<string, any>) {
     d.version = 5;
     Object.assign(d, { clinic: 'free', curedKassa: 0, cleanVisits: 0 });
   }
+  if (d.version === 5) {
+    d.version = 6;
+    Object.assign(d, { litter: [], bins: [], wet: [] });
+    d.quarter.swept = 0;
+    for (const s of d.staff) Object.assign(s, { slip: 0, chore: 0, work: 0, lean: 0, thought: '' });
+    for (const p of d.patients) Object.assign(p, { slip: 0, trashIn: BALANCE.trashMin });
+    if (d.inspector) d.inspector.slip = 0;
+  }
 }
-const freshStaff = () => ({ energy: 100, strain: 0, breakSeat: -1, sendBreak: false, quitting: false });
+const freshStaff = () => ({ energy: 100, strain: 0, breakSeat: -1, sendBreak: false, quitting: false, chore: 0, work: 0, lean: 0, thought: '' });
 
 export class Simulation {
   money = BALANCE.startMoney;
@@ -217,6 +245,10 @@ export class Simulation {
   staff = new Map<number, Staff>();
   candidates: Candidate[] = [];
   queues: Record<RoomType, number[]> = { reception: [], waiting: [], gp: [], caffeine: [], unformat: [], antenna: [], ego: [], studio: [], deadline: [], lostfound: [], lounge: [] };
+  litter: Litter[] = [];
+  bins: Bin[] = [];
+  /** frisch gewischte Felder und wie lange sie noch nass sind */
+  wet: { tile: number; left: number }[] = [];
   events: SimEvent[] = [];
   grid = new Grid([]);
   /** ändert sich bei jedem Umbau */
@@ -285,7 +317,7 @@ export class Simulation {
       check(typeof d[k] !== 'number' || Number.isFinite(d[k]), k);
       target[k] = d[k];
     }
-    for (const list of ['rooms', 'patients', 'staff', 'warned', 'candidates', 'freeSeats']) check(Array.isArray(d[list]), list);
+    for (const list of ['rooms', 'patients', 'staff', 'warned', 'candidates', 'freeSeats', 'litter', 'bins', 'wet']) check(Array.isArray(d[list]), list);
 
     for (const r of d.rooms) {
       check(r.type in ROOMS && [r.rect.x, r.rect.y, r.rect.w, r.rect.h].every(Number.isInteger), 'Raum');
@@ -296,8 +328,13 @@ export class Simulation {
     sim.grid = new Grid(sim.rooms);
     sim.updateWahlOnly();
 
+    const inside = (t: number) => Number.isInteger(t) && t >= 0 && t < W * BUILD_H;
+    for (const l of sim.litter) check(inside(l.tile) && LITTER_KINDS.includes(l.kind) && Number.isFinite(l.ox) && Number.isFinite(l.oy), 'Müll');
+    for (const b of sim.bins) check(inside(b.tile) && Number.isInteger(b.fill) && b.fill >= 0, 'Mülleimer');
+    for (const w of sim.wet) check(inside(w.tile) && Number.isFinite(w.left), 'nasser Boden');
+
     const agent = (a: Agent, looks: number) => {
-      check([a.id, a.tile, a.next, a.target].every(Number.isInteger) && [a.x, a.y, a.px, a.py].every(Number.isFinite), 'Figur');
+      check([a.id, a.tile, a.next, a.target].every(Number.isInteger) && [a.x, a.y, a.px, a.py, a.slip].every(Number.isFinite), 'Figur');
       check(Number.isInteger(a.look) && a.look >= 0 && a.look < looks, 'Aussehen');
     };
     for (const p of d.patients as Patient[]) {
@@ -350,6 +387,7 @@ export class Simulation {
     for (let y = r.y; y < r.y + r.h; y++) {
       for (let x = r.x; x < r.x + r.w; x++) {
         if (this.grid.area[idx(x, y)]) return no('Hier steht schon etwas.');
+        if (this.binAt(x, y)) return no('Hier steht ein Mülleimer. Er war zuerst da.');
         if (y === BUILD_H - 1 && ENTRANCE.includes(x)) return no('Der Eingang muss frei bleiben. Leider.');
       }
     }
@@ -395,6 +433,34 @@ export class Simulation {
     this.rebuildGrid();
   }
 
+  binAt(x: number, y: number): Bin | undefined {
+    return this.bins.find(b => b.tile === idx(x, y));
+  }
+  checkBin(x: number, y: number): BuildResult {
+    if (x < 0 || y < 0 || x >= W || y >= BUILD_H) return no('Draußen macht das die Gemeinde. Angeblich.');
+    const t = idx(x, y);
+    if (this.binAt(x, y)) return no('Hier steht schon einer.');
+    if (this.grid.wall[t]) return no('Im Behandlungsraum wird nichts weggeworfen, nur verrechnet.');
+    if (this.grid.blocked[t] || this.rooms.some(r => r.layout.seats.includes(t))) return no('Dieser Platz ist besetzt.');
+    if (this.balance.binCost > this.money) return no('Dafür reicht das Geld nicht. Nicht einmal dafür.');
+    return { ok: true };
+  }
+  placeBin(x: number, y: number): BuildResult {
+    const check = this.checkBin(x, y);
+    if (!check.ok) return check;
+    this.money -= this.balance.binCost;
+    this.bins.push({ id: this.nextId++, tile: idx(x, y), fill: 0 });
+    return check;
+  }
+  removeBin(id: number) {
+    const b = this.bins.find(o => o.id === id);
+    if (!b) return;
+    this.bins = this.bins.filter(o => o !== b);
+    this.money += Math.round(this.balance.binCost * this.balance.refund);
+    // der Inhalt bleibt da
+    for (let i = 0; i < b.fill; i++) this.dropLitter(b.tile, this.pick(LITTER_KINDS));
+  }
+
   setMode(roomId: number, mode: RoomMode) {
     const room = this.rooms.find(r => r.id === roomId);
     if (!room || room.mode === mode || !ROOMS[room.type].role || ROOMS[room.type].open) return;
@@ -412,6 +478,9 @@ export class Simulation {
     this.updateWahlOnly();
     this.grid = new Grid(this.rooms);
     this.version++;
+    const open = ({ tile }: { tile: number }) => !this.grid.wall[tile] && !this.grid.blocked[tile];
+    this.litter = this.litter.filter(open);
+    this.wet = this.wet.filter(open);
     const seats = new Set(this.rooms.filter(r => r.type === 'waiting').flatMap(r => r.layout.seats));
     const sofas = new Set(this.rooms.filter(r => r.type === 'lounge').flatMap(r => r.layout.seats));
     const reach = this.grid.field(SPAWN);
@@ -459,7 +528,7 @@ export class Simulation {
   }
 
   private refreshCandidates() {
-    const roles: Role[] = this.setting.shortage?.roles ?? ['receptionist', 'doctor', 'doctor', 'doctor', 'nurse', 'nurse'];
+    const roles: Role[] = this.setting.shortage?.roles ?? ['receptionist', 'doctor', 'doctor', 'doctor', 'nurse', 'nurse', 'janitor'];
     this.candidates = roles.map(r => this.makeCandidate(r));
   }
 
@@ -549,7 +618,7 @@ export class Simulation {
   private agent(id: number, name: string, look: number): Agent {
     const x = SPAWN % W;
     const y = (SPAWN / W) | 0;
-    return { id, name, look, x, y, px: x, py: y, tile: SPAWN, next: -1, target: -1 };
+    return { id, name, look, x, y, px: x, py: y, tile: SPAWN, next: -1, target: -1, slip: 0 };
   }
 
   knownDiseases(): DiseaseId[] {
@@ -574,7 +643,7 @@ export class Simulation {
       willPay: this.rnd() < this.balance.wahlWilling,
       urgency: roll < 0.5 ? 1 : roll < 0.82 ? 2 : 3, triaged: false, approval: 'none', approvalIn: 0, faxIn: 0, risk: false, postponed: 0, postponeIn: 0, decline: 0, waited: 0,
       state: 'queue', need: 'reception', diagnosed: false, patience: 100, seat: -1, outcome: null,
-      thought: 'Ich war zuerst da.',
+      thought: 'Ich war zuerst da.', trashIn: this.untilTrash(),
     };
     p.tile = at;
     p.x = p.px = at % W;
@@ -644,8 +713,151 @@ export class Simulation {
     this.hummers = this.stressTarget ? [] : [...this.patients.values()].filter(p => p.disease === 'ohrwurm' && p.state === 'queue');
     for (const p of this.patients.values()) this.updatePatient(p, dt);
     for (const room of this.rooms) if (ROOMS[room.type].role) this.updateRoom(room, dt);
+    this.updateFloor(dt);
     this.updateInspection(dt);
     this.checkGoals();
+  }
+
+  // ---------- Müll und Hausmeister ----------
+  private untilTrash() {
+    return this.balance.trashMin + this.rnd() * (this.balance.trashMax - this.balance.trashMin);
+  }
+  private dropLitter(tile: number, kind: LitterKind) {
+    if (this.litter.length >= this.balance.litterMax) return;
+    this.litter.push({ id: this.nextId++, tile, kind, ox: this.rnd() * 0.7 - 0.35, oy: 0.12 + this.rnd() * 0.3 });
+  }
+
+  /** Mülleimer in Wurfweite? Sonst auf den Boden, sieht ja keiner. */
+  private dispose(p: Patient) {
+    if (this.grid.wall[p.tile] || p.tile >= W * BUILD_H) return;
+    const kind = this.pick(LITTER_KINDS);
+    let bin: Bin | undefined;
+    let fullOne = false;
+    let best = this.balance.binRange;
+    for (const b of this.bins) {
+      const d = Math.hypot((b.tile % W) - p.x, ((b.tile / W) | 0) - p.y);
+      if (d > best) continue;
+      if (b.fill >= this.balance.binSize) { fullOne = true; continue; }
+      best = d;
+      bin = b;
+    }
+    if (!bin) {
+      // möglichst nicht vor die eigenen Füße
+      const aside = this.grid.neighbour(p.tile, (this.rnd() * 4) | 0);
+      this.dropLitter(aside >= 0 && aside < W * BUILD_H && !this.grid.wall[aside] ? aside : p.tile, kind);
+      p.thought = fullOne ? 'Der Mülleimer ist voll. Ich lege es davor, das ist fast dasselbe.' : 'Kein Mülleimer weit und breit. Der Boden sieht aus, als würde er sammeln.';
+      return;
+    }
+    this.events.push({ type: 'toss', x: p.x, y: p.y, bin: bin.id, kind });
+    if (this.rnd() >= this.balance.binMiss) {
+      bin.fill++;
+      return;
+    }
+    this.dropLitter(bin.tile, kind);
+    this.events.push({ type: 'float', x: p.x, y: p.y, text: 'Knapp daneben!', tone: 'plain' });
+    p.thought = 'Der Wille zählt. Aufheben wäre jetzt auch komisch.';
+  }
+
+  private updateFloor(dt: number) {
+    for (const w of this.wet) w.left -= dt;
+    this.wet = this.wet.filter(w => w.left > 0);
+    const n = this.litter.length;
+    if (!this.open || n < this.balance.litterFinding) return;
+    const over = n - this.balance.litterTolerated;
+    if (over > 0) this.changeReputation(-dt * this.balance.litterReputation * over);
+    if (!this.hasRole('janitor')) this.remind('litter', 60, () => this.announce('Der Boden ist unter dem Müll nicht mehr auffindbar. Hinweise bitte an den Hausmeister. Es gibt keinen.'));
+    else if (!this.bins.length) this.remind('litter', 60, () => this.announce('Aus der Belegschaft kommt der Hinweis, dass es Mülleimer gibt. Nicht hier, aber generell.'));
+  }
+  /** höchstens alle paar Sekunden */
+  private remind(key: string, seconds: number, act: () => void) {
+    if ((this.warned.get(key) ?? -Infinity) > this.clock - seconds) return;
+    this.warned.set(key, this.clock);
+    act();
+  }
+
+  /** Neues Feld betreten: Bananenschale oder frisch gewischt? */
+  private stepOn(a: Patient | Staff | Inspector) {
+    if (a.kind === 'staff' && a.role === 'janitor') return;
+    const peel = this.litter.findIndex(l => l.tile === a.tile && l.kind === 'banana');
+    if (peel >= 0 && this.rnd() < this.balance.slipChance) {
+      this.litter.splice(peel, 1);
+      a.slip = 1.4;
+      this.events.push({ type: 'float', x: a.x, y: a.y, text: 'Huiii!', tone: 'bad', cue: 'slip' });
+      if (a.kind === 'patient') {
+        if (a.state !== 'leaving') a.patience -= this.balance.slipPatience;
+        a.thought = 'Ich bin im Spital auf einer Bananenschale ausgerutscht. Wenigstens war der Weg kurz.';
+      } else if (a.kind === 'inspector') a.findings.add('dirty');
+      return;
+    }
+    if (!this.wet.some(w => w.tile === a.tile)) return;
+    for (const s of this.staff.values()) {
+      if (s.role !== 'janitor' || s.quitting || s.breakSeat >= 0 || Math.hypot(s.x - a.x, s.y - a.y) > 6) continue;
+      this.remind('wet', 6, () => this.shout(s, this.pick(JANITOR_WET)));
+      return;
+    }
+  }
+
+  private shout(s: Staff, text: string) {
+    s.thought = text;
+    this.events.push({ type: 'float', x: s.x, y: s.y, text, tone: 'plain', cue: 'grumble' });
+  }
+
+  private choreOf(s: Staff): Litter | Bin | undefined {
+    return s.chore ? this.litter.find(l => l.id === s.chore) ?? this.bins.find(b => b.id === s.chore) : undefined;
+  }
+
+  /** Sucht das nächste Ärgernis und räumt es weg */
+  private updateJanitor(s: Staff, dt: number) {
+    if (s.lean > 0) {
+      s.lean = Math.max(0, s.lean - dt);
+      return;
+    }
+    let spot = this.choreOf(s);
+    if (!spot) {
+      s.chore = 0;
+      s.work = 0;
+      if (this.wantsBreak(s) && this.startBreak(s)) return;
+      const taken = new Set([...this.staff.values()].map(o => o.chore));
+      const f = this.grid.field(s.tile);
+      let best = Infinity;
+      for (const o of [...this.litter, ...this.bins.filter(b => b.fill >= this.balance.binEmptyFrom)]) {
+        // ein voller Mülleimer macht bald viel mehr Arbeit und geht daher vor
+        const d = f[o.tile] - ('fill' in o ? 8 : 0);
+        if (f[o.tile] < 0 || taken.has(o.id) || d >= best) continue;
+        best = d;
+        spot = o;
+      }
+      if (!spot) return;
+      s.chore = spot.id;
+    }
+    s.target = spot.tile;
+    if (s.tile !== spot.tile || s.next >= 0) return;
+    if (!s.work) this.events.push({ type: 'cue', cue: 'sweep' });
+    s.work += dt * s.speed * (1 - 0.4 * tiredness(s));
+    s.energy = Math.max(0, s.energy - dt * this.balance.drainWorking);
+    const isBin = 'fill' in spot;
+    if (s.work < (isBin ? this.balance.emptyTime : this.balance.sweepTime)) return;
+    s.work = 0;
+    s.chore = 0;
+    if ('fill' in spot) spot.fill = 0;
+    else {
+      this.litter.splice(this.litter.indexOf(spot), 1);
+      this.quarter.swept++;
+      if (this.rnd() < this.balance.wetChance) this.wet.push({ tile: spot.tile, left: this.balance.wetFor });
+      if (this.rnd() < 0.3) this.shout(s, this.pick(JANITOR_GRUMBLES));
+    }
+    if (this.rnd() < this.balance.leanChance) {
+      s.lean = 4 + this.rnd() * 5;
+      s.thought = this.pick(JANITOR_RESTS);
+    }
+  }
+
+  /** „Ist was?“: beendet das Lehnen am Besen */
+  nudge(staffId: number) {
+    const s = this.staff.get(staffId);
+    if (!s || s.lean <= 0) return;
+    s.lean = 0;
+    this.shout(s, 'Ja, ja. Ich geh ja schon.');
   }
 
   // ---------- Bewilligungen ----------
@@ -761,6 +973,7 @@ export class Simulation {
       if (p.need !== 'reception' && p.seat < 0) standing++;
     }
     if (standing >= 4) i.findings.add('crowd');
+    if (this.litter.length >= this.balance.litterFinding) i.findings.add('dirty');
     for (const s of this.staff.values()) if (s.room && s.energy < this.balance.exhaustedBelow) i.findings.add('tired');
   }
 
@@ -860,7 +1073,8 @@ export class Simulation {
 
   private updateStaff(s: Staff, dt: number) {
     if (!s.room && s.breakSeat < 0 && !s.quitting) {
-      if (this.wantsBreak(s, 60)) this.startBreak(s);
+      if (s.role === 'janitor') this.updateJanitor(s, dt);
+      if (!s.chore && s.lean <= 0 && s.breakSeat < 0 && this.wantsBreak(s, 60)) this.startBreak(s);
       if (s.target < 0) {
         const spots = this.grid.corridorBy(SPAWN);
         s.target = spots[Math.min(spots.length - 1, 4 + ((this.rnd() * 30) | 0))] ?? SPAWN;
@@ -884,7 +1098,7 @@ export class Simulation {
       return;
     }
     // Verschnaufen zwischendurch hilft ein wenig
-    if (!this.rooms.find(r => r.id === s.room)?.patient) s.energy = Math.min(100, s.energy + dt * this.balance.restIdle);
+    if (!s.work && !this.rooms.find(r => r.id === s.room)?.patient) s.energy = Math.min(100, s.energy + dt * this.balance.restIdle);
   }
 
   private wantsBreak(s: Staff, idleBelow = 0): boolean {
@@ -960,6 +1174,10 @@ export class Simulation {
       }
       if (!this.stressTarget) {
         this.updateWaiting(p, dt);
+        if (p.state === 'queue' && p.triaged && (p.trashIn -= dt) <= 0) {
+          p.trashIn = this.untilTrash();
+          this.dispose(p);
+        }
       }
     }
     const arrived = this.walk(p, dt);
@@ -981,8 +1199,11 @@ export class Simulation {
     const seated = p.seat >= 0 && p.tile === p.seat;
     const annoyed = p.disease !== 'ohrwurm' && this.hummers.some(h => h.state === 'queue' && Math.hypot(h.x - p.x, h.y - p.y) <= this.balance.humRange);
     if (annoyed && p.patience < 60) p.thought = 'Wenn das noch einmal von vorn losgeht, summe ich zurück.';
+    let near = 0;
+    for (const l of this.litter) if (Math.hypot((l.tile % W) - p.x, ((l.tile / W) | 0) - p.y) <= this.balance.litterRange) near++;
+    if (near > 2 && p.patience < 60) p.thought = 'Am Boden klebt etwas. Ich glaube, es bin inzwischen ich.';
     // wer dringend Hilfe braucht, geht nicht so leicht
-    p.patience -= dt * (seated ? this.balance.drainSeated : this.balance.drainStanding) * (p.isPrivate ? 1.25 : 1) * (p.urgency === 3 ? 0.6 : 1) * (annoyed ? this.balance.humFactor : 1);
+    p.patience -= dt * (seated ? this.balance.drainSeated : this.balance.drainStanding) * (p.isPrivate ? 1.25 : 1) * (p.urgency === 3 ? 0.6 : 1) * (annoyed ? this.balance.humFactor : 1) * (1 + this.balance.litterDrain * Math.min(4, near));
     if (p.patience <= 0) {
       this.lost++;
       this.changeReputation(-1.5);
@@ -1010,9 +1231,13 @@ export class Simulation {
   }
 
   /** Bewegt die Figur Richtung Ziel; true, sobald sie dort steht */
-  private walk(a: Agent, dt: number): boolean {
+  private walk(a: Patient | Staff | Inspector, dt: number): boolean {
     a.px = a.x;
     a.py = a.y;
+    if (a.slip > 0) {
+      a.slip = Math.max(0, a.slip - dt);
+      return false;
+    }
     if (a.target < 0) return false;
     let dist = this.balance.walkSpeed * dt;
     while (dist > 0) {
@@ -1032,6 +1257,8 @@ export class Simulation {
         a.tile = a.next;
         a.next = -1;
         dist -= len;
+        if (this.litter.length || this.wet.length) this.stepOn(a);
+        if (a.slip > 0) return false;
         if (a.tile === a.target) return true;
       } else {
         a.x += (dx / len) * dist;

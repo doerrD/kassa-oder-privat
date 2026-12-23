@@ -22,7 +22,7 @@ class Game implements UiHost {
   sim = new Simulation(1);
   speed = 0;
   selection: Selection = null;
-  buildType: RoomType | null = null;
+  buildType: RoomType | 'bin' | null = null;
   playing = false;
   readonly sound = new Sound();
 
@@ -164,6 +164,10 @@ class Game implements UiHost {
         this.renderer.float(e);
         if (e.cue) this.sound.play(e.cue);
       }
+      else if (e.type === 'toss') {
+        this.renderer.toss(this.sim, e);
+        this.sound.play('toss');
+      }
       else if (e.type === 'quarter') {
         this.sound.play('paper');
         this.ui.showQuarter(e.report);
@@ -214,13 +218,13 @@ class Game implements UiHost {
   }
 
   // ---------- Bauen ----------
-  chooseRoom(type: RoomType) {
+  chooseRoom(type: RoomType | 'bin') {
     if (this.buildType === type) return this.cancelBuild();
     this.cancelBuild();
     this.selection = null;
     this.buildType = type;
     this.host.classList.add('building');
-    this.ui.hint(isFixed(type) ? 'Klicke auf einen freien Platz. Rechtsklick bricht ab.' : 'Ziehe den Raum mit gedrückter Maustaste auf. Ein Klick baut die Mindestgröße.');
+    this.ui.hint(type === 'bin' ? BIN_HINT : isFixed(type) ? 'Klicke auf einen freien Platz. Rechtsklick bricht ab.' : 'Ziehe den Raum mit gedrückter Maustaste auf. Ein Klick baut die Mindestgröße.');
   }
 
   private cancelBuild() {
@@ -231,9 +235,23 @@ class Game implements UiHost {
     this.ui.hint(null);
   }
 
-  private rectAt(type: RoomType): Rect {
+  private tileAtPointer() {
     const t = this.renderer.toTile(this.pointer.x, this.pointer.y);
-    const [x, y] = [Math.round(t.x), Math.round(t.y)];
+    return { x: Math.round(t.x), y: Math.round(t.y) };
+  }
+
+  /** Bleibt danach in der Hand, denn einer reicht nie */
+  private placeBin() {
+    const { x, y } = this.tileAtPointer();
+    const result = this.sim.placeBin(x, y);
+    if (result.ok) this.sound.play('build');
+    this.ui.hint(result.ok ? BIN_HINT : result.reason, !result.ok);
+    this.updatePreview();
+    this.ui.update();
+  }
+
+  private rectAt(type: RoomType): Rect {
+    const { x, y } = this.tileAtPointer();
     const d = ROOMS[type];
     const a = this.anchor;
     if (!a || (a.x === x && a.y === y)) return { x: a?.x ?? x, y: a?.y ?? y, w: d.minW, h: d.minH };
@@ -244,6 +262,11 @@ class Game implements UiHost {
   private updatePreview() {
     const type = this.buildType;
     if (!type) return;
+    if (type === 'bin') {
+      const { x, y } = this.tileAtPointer();
+      this.preview = { rect: { x, y, w: 1, h: 1 }, ok: this.sim.checkBin(x, y).ok, doors: null, hoverDoor: null };
+      return;
+    }
     if (this.preview?.doors) {
       const t = this.renderer.toTile(this.pointer.x, this.pointer.y);
       let best = Infinity;
@@ -256,19 +279,18 @@ class Game implements UiHost {
     }
     const rect = this.rectAt(type);
     const check = this.sim.checkRect(type, rect);
-    this.preview = { type, rect, ok: check.ok, doors: null, hoverDoor: null };
+    this.preview = { rect, ok: check.ok, doors: null, hoverDoor: null };
     if (this.anchor) this.ui.hint(check.ok ? `${rect.w} × ${rect.h} Felder, ${this.sim.roomCost(type, rect).toLocaleString('de-DE')} €` : check.reason, !check.ok);
   }
 
   /** Raumfläche steht fest: entweder gleich bauen oder Tür wählen lassen */
-  private commitRect() {
-    const type = this.buildType!;
+  private commitRect(type: RoomType) {
     this.updatePreview();
     const rect = this.preview!.rect;
     this.anchor = null;
     const check = this.sim.checkRect(type, rect);
     if (!check.ok) return this.ui.hint(check.reason, true, 3);
-    if (ROOMS[type].open) return this.finishBuild(rect, null);
+    if (ROOMS[type].open) return this.finishBuild(type, rect, null);
     const doors = this.sim.doorOptions(type, rect);
     if (!doors.length) return this.ui.hint('Hier passt keine Tür hin, ohne jemanden einzumauern.', true, 3);
     this.preview!.doors = doors;
@@ -276,8 +298,8 @@ class Game implements UiHost {
     this.ui.hint('Und jetzt die Tür: Klicke auf eine der hellen Kanten.');
   }
 
-  private finishBuild(rect: Rect, door: Door | null) {
-    const result = this.sim.build(this.buildType!, rect, door);
+  private finishBuild(type: RoomType, rect: Rect, door: Door | null) {
+    const result = this.sim.build(type, rect, door);
     if (!result.ok) {
       this.preview = null;
       return this.ui.hint(result.reason, true, 3);
@@ -297,9 +319,8 @@ class Game implements UiHost {
       at(e);
       Object.assign(p, { downX: p.x, downY: p.y, button: e.button, panning: false });
       this.host.setPointerCapture(e.pointerId);
-      if (e.button === 0 && this.buildType && !this.preview?.doors) {
-        const t = this.renderer.toTile(p.x, p.y);
-        this.anchor = { x: Math.round(t.x), y: Math.round(t.y) };
+      if (e.button === 0 && this.buildType && this.buildType !== 'bin' && !this.preview?.doors) {
+        this.anchor = this.tileAtPointer();
         this.updatePreview();
       }
     });
@@ -326,11 +347,13 @@ class Game implements UiHost {
       if (!this.buildType) {
         this.selection = this.renderer.pickAt(this.sim, p.x, p.y);
         this.ui.update();
+      } else if (this.buildType === 'bin') {
+        this.placeBin();
       } else if (this.preview?.doors) {
         this.updatePreview();
-        this.finishBuild(this.preview.rect, this.preview.hoverDoor);
+        this.finishBuild(this.buildType, this.preview.rect, this.preview.hoverDoor);
       } else if (this.anchor) {
-        this.commitRect();
+        this.commitRect(this.buildType);
       }
     });
     this.host.addEventListener('pointercancel', () => {
@@ -370,6 +393,7 @@ class Game implements UiHost {
   }
 }
 
+const BIN_HINT = 'Klicke dorthin, wo gewartet wird. Rechtsklick beendet das Aufstellen.';
 const keyName = (e: KeyboardEvent) => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
 const isFixed = (t: RoomType) => ROOMS[t].minW === ROOMS[t].maxW && ROOMS[t].minH === ROOMS[t].maxH;
 

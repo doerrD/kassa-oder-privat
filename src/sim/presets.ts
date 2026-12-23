@@ -13,6 +13,7 @@ function furnish(sim: Simulation, roles: Role[]) {
     sim.build('antenna', { x: 18, y: 2, w: 3, h: 4 }, { x: 19, y: 5, dir: 2 }),
     sim.build('lounge', { x: 22, y: 2, w: 3, h: 3 }, { x: 23, y: 4, dir: 2 }),
   ];
+  for (const [x, y] of [[14, 11], [21, 12]]) results.push(sim.placeBin(x, y));
   const failed = results.find(r => !r.ok);
   if (failed && !failed.ok) throw new Error(failed.reason);
   for (const role of roles) sim.hire(sim.candidates.find(c => c.role === role)!.id);
@@ -21,7 +22,7 @@ function furnish(sim: Simulation, roles: Role[]) {
 /** Fertig eingerichtete Klinik zum sofortigen Losspielen */
 export function furnishedClinic(seed: number): Simulation {
   const sim = new Simulation(seed);
-  furnish(sim, ['receptionist', 'doctor', 'doctor', 'nurse', 'nurse']);
+  furnish(sim, ['receptionist', 'doctor', 'doctor', 'nurse', 'nurse', 'janitor']);
   return sim;
 }
 
@@ -32,7 +33,7 @@ export function campaignClinic(seed: number, id: CampaignId): Simulation {
   if (takeover === 'nothing') return sim;
   const budget = sim.money;
   sim.money = 1_000_000;
-  if (takeover === 'hospital') furnish(sim, ['receptionist', 'doctor', 'doctor', 'nurse', 'nurse']);
+  if (takeover === 'hospital') furnish(sim, ['receptionist', 'doctor', 'doctor', 'nurse', 'nurse', 'janitor']);
   else {
     sim.build('reception', { x: 9, y: 11, w: 2, h: 3 });
     sim.build('waiting', { x: 15, y: 9, w: 4, h: 4 });

@@ -3,6 +3,7 @@
 export const CUES = [
   'gong', 'cash', 'cashBig', 'handshake', 'fax', 'stamp', 'reject', 'angry', 'oops',
   'build', 'demolish', 'hire', 'slam', 'inspect', 'paper', 'won', 'bankrupt', 'hum', 'pop', 'pump', 'plop',
+  'slip', 'sweep', 'grumble', 'toss',
 ] as const;
 export type Cue = (typeof CUES)[number];
 
@@ -181,6 +182,24 @@ const PLAYERS: Record<Cue, Player> = {
   plop(c, o, t) {
     tone(c, o, { t, dur: 0.1, freq: 240, to: 1050, gain: 0.5, attack: 0.004 });
     tone(c, o, { t: t + 0.14, dur: 0.3, freq: 1568, gain: 0.07, type: 'triangle' });
+  },
+  // Kolbenflöte abwärts, dann der Aufprall
+  slip(c, o, t) {
+    tone(c, o, { t, dur: 0.16, freq: 700, to: 1500, gain: 0.12, type: 'triangle', attack: 0.02 });
+    tone(c, o, { t: t + 0.16, dur: 0.42, freq: 1500, to: 240, gain: 0.13, type: 'triangle', attack: 0.01 });
+    tone(c, o, { t: t + 0.6, dur: 0.2, freq: 130, to: 45, gain: 0.45 });
+    hiss(c, o, { t: t + 0.6, dur: 0.12, gain: 0.25, freq: 600, filter: 'lowpass' });
+  },
+  sweep(c, o, t) {
+    for (let i = 0; i < 3; i++) hiss(c, o, { t: t + i * 0.38, dur: 0.28, gain: 0.07, freq: i % 2 ? 4200 : 2600, to: i % 2 ? 2600 : 4400, q: 0.8, attack: 0.09 });
+  },
+  // brummt etwas in den Bart
+  grumble(c, o, t) {
+    [118, 104, 126, 98, 88].forEach((freq, i) => tone(c, o, { t: t + i * 0.11, dur: 0.12, freq, to: freq * (i % 2 ? 1.12 : 0.86), gain: 0.1, type: 'sawtooth', attack: 0.02 }));
+  },
+  toss(c, o, t) {
+    hiss(c, o, { t, dur: 0.22, gain: 0.05, freq: 900, to: 2400, q: 1.5, attack: 0.08 });
+    tone(c, o, { t: t + 0.42, dur: 0.12, freq: 410, to: 300, gain: 0.1, type: 'triangle' });
   },
   won(c, o, t) {
     [392, 494, 440, 587, 740, 784].forEach((freq, i) => {

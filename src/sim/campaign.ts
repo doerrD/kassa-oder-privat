@@ -53,7 +53,7 @@ export const CLINICS: Record<ClinicId, ClinicDef> = {
     twist: 'Nur die ersten Krankheiten sind unterwegs. Bau in Ruhe auf und schau, wer wohin geht.',
     farewell: 'Der Kurdirektor weint vor Rührung in den Heilwasserbrunnen. Das Wasser wirkt dadurch erstmals.',
     goals: { cured: 20, reputation: 55, money: 12000 }, gold: 9, silver: 14,
-    balance: { startMoney: 50000 },
+    balance: { startMoney: 52000 },
     diseases: { montagitis: 1, tabellenblick: 1, funkloch: 1, egoblaehung: 4 },
     takeover: 'nothing',
     lines: [
@@ -73,7 +73,7 @@ export const CLINICS: Record<ClinicId, ClinicDef> = {
     balance: { startMoney: 32000 },
     diseases: { montagitis: 1, funkloch: 1, ohrwurm: 4, aufschieberitis: 8 },
     takeover: 'practice',
-    shortage: { roles: ['receptionist', 'doctor', 'nurse'], days: 2 },
+    shortage: { roles: ['receptionist', 'doctor', 'nurse', 'janitor'], days: 2 },
     lines: [
       'Der Traktor vor dem Eingang möge bitte weggefahren werden. Er hat keinen Termin.',
       'Das Eierkörberl am Empfang ist keine gültige Versicherung. Es wurde trotzdem angenommen.',
@@ -89,7 +89,7 @@ export const CLINICS: Record<ClinicId, ClinicDef> = {
     twist: 'Pro Quartal gibt es nur für wenige Behandlungen den vollen Kassentarif. Trotzdem zählen fürs Ziel nur Leute, die auf Kassa geheilt wurden.',
     farewell: 'Die Zuschusskassa gratuliert zur Kosteneffizienz und kürzt zur Belohnung das nächste Kontingent.',
     goals: { kassa: 40, money: 28000 }, gold: 13, silver: 18,
-    balance: { startMoney: 24000, kassaFull: 10, kassaHalf: 18, kassaPerField: 4 },
+    balance: { startMoney: 27000, kassaFull: 10, kassaHalf: 18, kassaPerField: 4 },
     takeover: 'hospital',
     lines: [
       'Das Spital bittet, Erkrankungen auf den Quartalsbeginn zu verlegen.',

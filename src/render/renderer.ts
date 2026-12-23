@@ -1,12 +1,14 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import { DISEASE_IDS, DISEASES, EGO_COMPLIMENTS, EGO_DONE, EGO_POP, EGO_PUMP, EGO_PUMPS, EGO_REMARKS, URGENCY, type RoomType, type Urgency } from '../sim/content';
-import { BUILD_H, DIRS, W, type Door, type Rect } from '../sim/grid';
+import { DISEASE_IDS, DISEASES, EGO_COMPLIMENTS, EGO_DONE, EGO_POP, EGO_PUMP, EGO_PUMPS, EGO_REMARKS, URGENCY, type LitterKind, type RoomType, type Urgency } from '../sim/content';
+import { BUILD_H, DIRS, H, W, type Door, type Rect } from '../sim/grid';
 import type { Agent, Patient, Room, Staff, SimEvent, Simulation } from '../sim/simulation';
 import { CELL_H, FOOT_Y, NECK_UP, NECK_Y, PeopleAtlas, type Face, type Pose } from './people';
-import { drawGround, drawRooms, HALF_H, HALF_W, isoX, isoY, quad } from './scenery';
+import { HALF_H, HALF_W, INK, isoX, isoY, noise, quad } from './iso';
+import { drawBin, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
+import { drawFixtures, drawGround, drawRooms } from './scenery';
 
-export type Selection = { kind: 'patient' | 'staff' | 'room' | 'inspector'; id: number } | null;
-export interface Preview { type: RoomType; rect: Rect; ok: boolean; doors: Door[] | null; hoverDoor: Door | null }
+export type Selection = { kind: 'patient' | 'staff' | 'room' | 'inspector' | 'bin'; id: number } | null;
+export interface Preview { rect: Rect; ok: boolean; doors: Door[] | null; hoverDoor: Door | null }
 
 interface View {
   body: Sprite; mood: Sprite | null; tag: Sprite | null; form: Sprite | null; head: Sprite | null; quip: Text | null;
@@ -15,6 +17,8 @@ interface View {
   flip: number; phase: number; ox: number; oy: number;
 }
 interface Floater { text: Text; life: number }
+interface Dropped { sprite: Sprite; x: number; y: number; age: number }
+interface Flying { sprite: Sprite; x: number; y: number; tx: number; ty: number; t: number }
 
 /** Ballonkopf im Verhältnis zu einem normalen */
 const BALLOON = 1.95;
@@ -68,6 +72,18 @@ export class Renderer {
   private cup!: Texture;
   private tags!: Record<Urgency, Texture>;
   private views = new Map<number, View>();
+  private litterTextures!: Record<LitterKind, Texture>;
+  private binTextures!: Texture[];
+  private signTexture!: Texture;
+  /** Pfützen und Müll, unter allen Figuren */
+  private dirt = new Container();
+  private puddles = new Graphics();
+  private litter = new Map<number, Dropped>();
+  private bins = new Map<number, Sprite>();
+  private signs: Sprite[] = [];
+  private flying: Flying[] = [];
+  private fixtures: Container[] = [];
+  private traffic: { sprite: Graphics; offset: number; speed: number }[] = [];
   private scenery: Container[] = [];
   private drawn: Simulation | null = null;
   private drawnVersion = -1;
@@ -83,9 +99,11 @@ export class Renderer {
   }
 
   async init(host: HTMLElement) {
+    // Schräge Kanten treppen bei normaler Pixeldichte, daher feiner rechnen, solange es nicht zu viele Pixel werden
+    const finer = host.clientWidth * host.clientHeight * 4 < 9e6 ? 2 : 1.5;
     await this.app.init({
       resizeTo: host, antialias: true, backgroundColor: 0x8fae72,
-      resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true, preference: 'webgl',
+      resolution: Math.min(2, Math.max(finer, window.devicePixelRatio || 1)), autoDensity: true, preference: 'webgl',
     });
     host.appendChild(this.app.canvas);
     this.atlas = new PeopleAtlas();
@@ -116,7 +134,17 @@ export class Renderer {
       resolution: 4,
     });
     this.tags = { 1: tag(1), 2: tag(2), 3: tag(3) };
-    this.world.addChild(this.ground, this.floor, this.marker, this.objects, this.overlay);
+    const texture = (draw: (g: Graphics) => void) => {
+      const g = new Graphics();
+      draw(g);
+      const { minX, minY, width, height } = g.getLocalBounds();
+      return this.app.renderer.generateTexture({ target: g, resolution: 4, defaultAnchor: { x: -minX / width, y: -minY / height } });
+    };
+    this.litterTextures = Object.fromEntries(Object.entries(LITTER).map(([kind, draw]) => [kind, texture(draw)])) as Record<LitterKind, Texture>;
+    this.binTextures = [0, 1, 2, 3].map(level => texture(g => drawBin(g, level)));
+    this.signTexture = texture(drawWetSign);
+    this.dirt.addChild(this.puddles);
+    this.world.addChild(this.ground, this.floor, this.dirt, this.marker, this.objects, this.overlay);
     this.overlay.addChild(this.bars, this.pointer, this.previewG);
     this.app.stage.addChild(this.world);
     this.centre();
@@ -173,6 +201,11 @@ export class Renderer {
     if (best) return best;
     const t = this.toTile(sx, sy);
     const [x, y] = [Math.round(t.x), Math.round(t.y)];
+    const bin = sim.binAt(x, y) ?? [...sim.bins].reverse().find(b => {
+      const s = this.bins.get(b.id);
+      return s && Math.abs(wx - s.x) < 11 && wy < s.y + 4 && wy > s.y - 30;
+    });
+    if (bin) return { kind: 'bin', id: bin.id };
     const room = sim.rooms.find(r => x >= r.rect.x && x < r.rect.x + r.rect.w && y >= r.rect.y && y < r.rect.y + r.rect.h);
     return room ? { kind: 'room', id: room.id } : null;
   }
@@ -183,6 +216,12 @@ export class Renderer {
     this.views.clear();
     for (const f of this.floaters) { f.text.visible = false; this.pool.push(f.text); }
     this.floaters = [];
+    for (const l of this.litter.values()) l.sprite.destroy();
+    this.litter.clear();
+    for (const s of this.bins.values()) s.destroy();
+    this.bins.clear();
+    for (const f of this.flying) f.sprite.destroy();
+    this.flying = [];
   }
   private dropView(v: View) {
     v.body.destroy();
@@ -197,7 +236,11 @@ export class Renderer {
   render(sim: Simulation, alpha: number, dt: number, moving: boolean, selection: Selection, preview: Preview | null) {
     if (this.drawn !== sim) {
       this.reset();
-      this.ground.removeChildren().forEach(c => c.destroy());
+      this.ground.removeChildren().forEach(c => c.destroy({ children: true }));
+      this.fixtures.forEach(c => c.destroy({ children: true }));
+      this.fixtures = drawFixtures(sim.setting);
+      this.objects.addChild(...this.fixtures);
+      this.startTraffic(sim);
       this.ground.addChild(drawGround(sim.setting));
       this.app.renderer.background.color = sim.setting.lawn;
     }
@@ -212,6 +255,8 @@ export class Renderer {
     }
     if (moving) this.time += dt;
     this.bars.clear();
+    this.drawFloorDirt(sim, dt);
+    this.drawTraffic();
     for (const p of sim.patients.values()) {
       this.drawPatient(p, alpha, dt, moving);
       if (p.disease === 'egoblaehung') this.drawEgo(sim, p);
@@ -225,15 +270,184 @@ export class Renderer {
         this.views.delete(id);
       }
     }
+    this.drawEffects(sim);
     this.drawBars(sim);
     this.drawMarker(sim, selection);
     this.drawPreview(preview);
     this.updateFloaters(dt);
   }
 
+  // ---------- Müll und Wischwasser ----------
+  private drawFloorDirt(sim: Simulation, dt: number) {
+    const present = new Set<number>();
+    for (const l of sim.litter) {
+      present.add(l.id);
+      let d = this.litter.get(l.id);
+      if (!d) {
+        const [x, y] = [(l.tile % W) + l.ox, ((l.tile / W) | 0) + l.oy];
+        const sprite = new Sprite(this.litterTextures[l.kind]);
+        sprite.scale.x = l.id % 2 ? 1 : -1;
+        this.dirt.addChild(sprite);
+        d = { sprite, x: isoX(x, y), y: isoY(x, y), age: 0 };
+        this.litter.set(l.id, d);
+      }
+      // fällt aus der Hand und hüpft einmal nach
+      d.age += dt;
+      const t = d.age / 0.32;
+      const up = t < 1 ? 24 * (1 - t * t) : t < 1.7 ? Math.sin(((t - 1) / 0.7) * Math.PI) * 4 : 0;
+      d.sprite.position.set(d.x, d.y - up);
+    }
+    for (const [id, d] of this.litter) {
+      if (present.has(id)) continue;
+      d.sprite.destroy();
+      this.litter.delete(id);
+    }
+
+    for (const b of sim.bins) {
+      let s = this.bins.get(b.id);
+      if (!s) {
+        s = new Sprite();
+        this.objects.addChild(s);
+        this.bins.set(b.id, s);
+      }
+      const [x, y] = [(b.tile % W) - 0.3, ((b.tile / W) | 0) - 0.3];
+      const { binSize, binEmptyFrom } = sim.balance;
+      s.texture = this.binTextures[b.fill >= binSize ? 3 : b.fill >= binEmptyFrom ? 2 : b.fill > 2 ? 1 : 0];
+      s.position.set(isoX(x, y), isoY(x, y));
+      s.zIndex = x + y;
+      // wackelt beim Ausleeren
+      const emptying = [...sim.staff.values()].some(o => o.chore === b.id && o.work > 0);
+      s.rotation = emptying ? Math.sin(this.time * 22) * 0.12 : 0;
+    }
+    for (const [id, s] of this.bins) {
+      if (sim.bins.some(b => b.id === id)) continue;
+      s.destroy();
+      this.bins.delete(id);
+    }
+
+    this.puddles.clear();
+    sim.wet.forEach((w, i) => {
+      const [x, y] = [isoX(w.tile % W, (w.tile / W) | 0), isoY(w.tile % W, (w.tile / W) | 0)];
+      const k = Math.min(1, w.left / 3);
+      this.puddles.ellipse(x, y, 25, 11.5).fill({ color: 0x7fb4c4, alpha: 0.36 * k }).ellipse(x - 6, y - 3, 9, 2.6).ellipse(x + 9, y + 3, 5, 1.6).fill({ color: 0xffffff, alpha: 0.6 * k });
+      if (!this.signs[i]) {
+        this.signs[i] = new Sprite(this.signTexture);
+        this.objects.addChild(this.signs[i]);
+      }
+      this.signs[i].visible = true;
+      this.signs[i].position.set(x + 15, y - 5);
+      this.signs[i].zIndex = (w.tile % W) + ((w.tile / W) | 0) - 0.05;
+    });
+    for (let i = sim.wet.length; i < this.signs.length; i++) this.signs[i].visible = false;
+
+    this.flying = this.flying.filter(f => {
+      f.t += dt / 0.5;
+      if (f.t >= 1) {
+        f.sprite.destroy();
+        return false;
+      }
+      f.sprite.position.set(f.x + (f.tx - f.x) * f.t, f.y + (f.ty - f.y) * f.t - Math.sin(f.t * Math.PI) * 34);
+      f.sprite.rotation = f.t * 11;
+      return true;
+    });
+  }
+
+  toss(sim: Simulation, e: Extract<SimEvent, { type: 'toss' }>) {
+    const bin = sim.bins.find(b => b.id === e.bin);
+    if (!bin || this.flying.length > 20) return;
+    const [bx, by] = [(bin.tile % W) - 0.3, ((bin.tile / W) | 0) - 0.3];
+    const sprite = new Sprite(this.litterTextures[e.kind]);
+    this.overlay.addChildAt(sprite, 0);
+    this.flying.push({ sprite, x: isoX(e.x, e.y), y: isoY(e.x, e.y) - 22, tx: isoX(bx, by), ty: isoY(bx, by) - 22, t: 0 });
+  }
+
+  // ---------- Straße ----------
+  private startTraffic(sim: Simulation) {
+    for (const c of this.traffic) c.sprite.destroy();
+    const local: Vehicle = sim.setting.decor === 'hay' ? 'tractor' : 'car';
+    const fleet: [Vehicle, number][] = [['car', 0x5b7fa6], [local, 0xb5573c], ['ambulance', 0], ['car', 0xe0a83c]];
+    this.traffic = fleet.map(([kind, color], i) => {
+      const sprite = new Graphics();
+      drawVehicle(sprite, kind, color);
+      this.objects.addChild(sprite);
+      // alle gleich schnell, sonst fahren sie durcheinander durch
+      return { sprite, offset: i * 27 + noise(i + 5) * 12, speed: 3.4 };
+    });
+  }
+  private drawTraffic() {
+    for (const c of this.traffic) {
+      const x = ((this.time * c.speed + c.offset) % 116) - 44;
+      const y = H + 0.75;
+      c.sprite.position.set(isoX(x, y), isoY(x, y) + Math.sin(this.time * 13 + c.offset) * 0.5);
+      c.sprite.zIndex = x + y;
+    }
+  }
+
+  // ---------- Leben in den Räumen ----------
+  private drawEffects(sim: Simulation) {
+    const g = this.bars;
+    const t = this.time;
+    for (const r of sim.rooms) {
+      if (!r.patient || r.timer <= 0) continue;
+      const machine = r.layout.furniture[0];
+      const [x, y] = [isoX(machine.x, machine.y), isoY(machine.x, machine.y)];
+      const f = r.timer / sim.durationOf(r);
+      if (r.type === 'caffeine') {
+        for (let i = 0; i < 4; i++) {
+          const k = (t * 0.7 + i / 4) % 1;
+          g.circle(x + Math.sin(k * 7 + i) * 4, y - 62 - k * 24, 2.5 + k * 4.5).fill({ color: 0xfffaf0, alpha: 0.75 * (1 - k) });
+        }
+      } else if (r.type === 'antenna') {
+        for (let i = 0; i < 3; i++) {
+          const k = (t * 0.9 + i / 3) % 1;
+          const radius = 6 + k * 24;
+          g.moveTo(x - 16 + Math.cos(2.2) * radius, y - 32 + Math.sin(2.2) * radius).arc(x - 16, y - 32, radius, 2.2, 4.1).stroke({ width: 2.6, color: 0xd8402b, alpha: 1 - k, cap: 'round' });
+        }
+      } else if (r.type === 'unformat') {
+        const k = Math.abs(((t * 0.8) % 2) - 1);
+        g.poly([x - 9, y - 9 - k * 30, x + 11, y + 1 - k * 30, x + 11, y + 4 - k * 30, x - 9, y - 6 - k * 30]).fill({ color: 0x5fe08a, alpha: 0.9 });
+      } else if (r.type === 'studio') {
+        for (let i = 0; i < 3; i++) this.note(x - 6, y - 48, (t * 0.55 + i / 3) % 1, i);
+      } else if (r.type === 'deadline') {
+        const ring = Math.sin(t * 34) * 2;
+        for (const s of [-1, 1]) g.moveTo(x + s * (17 + ring), y - 62).lineTo(x + s * (24 + ring), y - 68).moveTo(x + s * (18 + ring), y - 54).lineTo(x + s * (27 + ring), y - 55).stroke({ width: 2.4, color: 0xd8402b, cap: 'round' });
+      } else if (r.type === 'lostfound') {
+        for (let i = 0; i < 3; i++) {
+          const k = (t * 0.6 + i / 3) % 1;
+          const [px, py] = [x - 8 + i * 11 + Math.sin(k * 5 + i) * 7, y - 34 - Math.sin(k * Math.PI) * 34];
+          g.rect(px - 4, py - 5, 8, 10).fill({ color: [0xfffaf0, 0xf6e27a, 0xbfd6d4][i], alpha: Math.min(1, (1 - k) * 3) }).stroke({ width: 1, color: INK, alpha: Math.min(1, (1 - k) * 3) });
+        }
+      } else if (r.type === 'gp' && f > 0.15) {
+        // „Hm.“
+        const [bx, by] = [isoX(r.rect.x, r.rect.y) - 21, isoY(r.rect.x, r.rect.y) - 60];
+        g.roundRect(bx - 13, by - 8, 26, 15, 6).poly([bx + 5, by + 6, bx + 12, by + 13, bx + 11, by + 4]).fill(0xfffaf0);
+        for (let i = 0; i < 3; i++) g.circle(bx - 6 + i * 6, by - 0.5 - Math.max(0, Math.sin(t * 5 - i * 0.9)) * 2.5, 1.7).fill(INK);
+      }
+    }
+    if (sim.patients.size > 150) return;
+    for (const p of sim.patients.values()) {
+      if (p.state !== 'queue') continue;
+      const v = this.views.get(p.id);
+      if (!v) continue;
+      if (p.disease === 'ohrwurm') this.note(v.body.x + 15, v.body.y - 42, (t * 0.5 + p.id * 0.37) % 1, p.id);
+      else if (p.disease === 'montagitis' && p.seat >= 0 && p.tile === p.seat && p.next < 0) {
+        const k = (t * 0.35 + p.id * 0.29) % 1;
+        const [zx, zy, s] = [v.body.x + 14 + k * 9, v.body.y - 48 - k * 20, 4 + k * 4];
+        g.moveTo(zx, zy).lineTo(zx + s, zy).lineTo(zx, zy + s).lineTo(zx + s, zy + s).stroke({ width: 1.8, color: 0x44678c, alpha: Math.sin(k * Math.PI), cap: 'round', join: 'round' });
+      }
+    }
+  }
+  /** aufsteigende Musiknote, k von 0 bis 1 */
+  private note(x: number, y: number, k: number, n: number) {
+    const [nx, ny, alpha] = [x + Math.sin(k * 6 + n) * 5 + k * 5, y - k * 26, Math.sin(k * Math.PI)];
+    this.bars.moveTo(nx + 2.4, ny).lineTo(nx + 2.4, ny - 9).quadraticCurveTo(nx + 6, ny - 8, nx + 6, ny - 4).stroke({ width: 1.5, color: 0xa34f70, alpha });
+    this.bars.ellipse(nx, ny, 2.9, 2.2).fill({ color: 0xa34f70, alpha });
+  }
+
   private drawStaff(s: Staff, alpha: number, dt: number, moving: boolean) {
     const resting = s.breakSeat >= 0 && s.tile === s.breakSeat && s.next < 0;
-    const v = this.place(s, `${s.role}-${s.look}`, resting ? 'sit' : 'stand', alpha, dt, moving, !s.room && s.breakSeat < 0);
+    const pose = resting ? 'sit' : s.work > 0 ? (this.time * 3.2 % 1 < 0.5 ? 'sweepA' : 'sweepB') : 'stand';
+    const v = this.place(s, `${s.role}-${s.look}`, pose, alpha, dt, moving, !s.room && s.breakSeat < 0 && !s.chore);
     const icon = s.quitting ? this.angry : s.breakSeat >= 0 ? this.cup : s.energy < 25 ? this.tired : null;
     if (icon && !v.mood) {
       v.mood = new Sprite();
@@ -314,6 +528,8 @@ export class Renderer {
     v.head.texture = this.atlas.head(pose.face, p.look);
     v.head.scale.set((v.flip * pose.size) / 3, pose.size / 3);
     v.head.rotation = pose.tilt;
+    v.head.alpha = v.body.alpha;
+    v.head.visible = p.slip <= 0;
     v.head.position.set(v.body.x + pose.dx, neck + pose.dy);
     v.head.zIndex = v.body.zIndex + 0.001;
     v.lift = pose.face === 'plain' ? 0 : 46 * pose.size - 22;
@@ -382,9 +598,19 @@ export class Renderer {
     v.oy += (want * (((a.id * 61) % 50) / 100 - 0.25) - v.oy) * ease;
     const x = a.px + dx * alpha + v.ox;
     const y = a.py + dy * alpha + v.oy;
-    v.body.texture = this.atlas.get(key, walking ? (v.phase % 2 < 1 ? 'walkA' : 'walkB') : still);
-    v.body.scale.set(v.flip / 3, 1 / 3);
-    v.body.position.set(isoX(x, y), isoY(x, y) - (still === 'sit' && !walking ? 5 : 0));
+    // blinzelt, atmet und federt beim Gehen
+    const blink = (this.time + a.id * 0.73) % 3.7 < 0.14;
+    const pose: Pose = walking ? (v.phase % 2 < 1 ? 'walkA' : 'walkB') : blink && still === 'stand' ? 'blink' : blink && still === 'sit' ? 'sitBlink' : still;
+    const breath = walking ? 0 : Math.sin(this.time * 2.1 + a.id) * 0.012;
+    const hop = walking ? Math.abs(Math.sin(v.phase * Math.PI)) * 2.2 : 0;
+    v.body.texture = this.atlas.get(key, pose);
+    v.body.scale.set(v.flip / 3, (1 + breath) / 3);
+    v.body.position.set(isoX(x, y), isoY(x, y) - (still === 'sit' && !walking ? 5 : 0) - hop);
+    // auf der Bananenschale: Beine hoch, kurz liegen, aufrappeln
+    const down = a.slip > 0 ? Math.min(1, (1.4 - a.slip) / 0.18, a.slip / 0.3) : 0;
+    v.body.rotation = -v.flip * down * 1.45;
+    // steigt am Straßenrand ins Bild, statt aus dem Nichts aufzutauchen
+    v.body.alpha = clamp(1 - (a.py + dy * alpha - (H - 1.6)) / 0.6, 0, 1);
     v.body.zIndex = x + y;
     return v;
   }
@@ -404,6 +630,11 @@ export class Renderer {
     this.marker.clear();
     this.pointer.clear();
     if (!sel) return;
+    if (sel.kind === 'bin') {
+      const bin = sim.bins.find(b => b.id === sel.id);
+      if (bin) quad(this.marker, { x: bin.tile % W, y: (bin.tile / W) | 0, w: 1, h: 1 }).stroke({ width: 4, color: 0xf2c230 });
+      return;
+    }
     if (sel.kind === 'room') {
       const room: Room | undefined = sim.rooms.find(r => r.id === sel.id);
       if (room) quad(this.marker, room.rect).stroke({ width: 4, color: 0xfff8e6 });
@@ -442,7 +673,7 @@ export class Renderer {
       style: { fontFamily: 'Barlow Condensed', fontWeight: '600', fontSize: 17, fill: 0xffffff, stroke: { color: 0xfff8e6, width: 4, join: 'round' } },
     });
     text.text = e.text;
-    text.style.fill = e.tone === 'good' ? 0x1f6b4d : 0xb53320;
+    text.style.fill = e.tone === 'good' ? 0x1f6b4d : e.tone === 'plain' ? INK : 0xb53320;
     text.visible = true;
     text.position.set(isoX(e.x, e.y), isoY(e.x, e.y) - 62);
     this.overlay.addChild(text);

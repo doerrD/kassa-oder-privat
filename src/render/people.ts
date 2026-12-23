@@ -2,8 +2,10 @@ import { Rectangle, Texture } from 'pixi.js';
 import { DISEASE_IDS, type DiseaseId, type Role } from '../sim/content';
 
 /** Alle Figuren werden beim Start in einen gemeinsamen Atlas gemalt. So bleibt auch eine volle Klinik schnell. */
-export const POSES = ['stand', 'walkA', 'walkB', 'sit'] as const;
-export type Pose = (typeof POSES)[number];
+export const POSES = ['stand', 'walkA', 'walkB', 'sit', 'blink', 'sitBlink'] as const;
+/** nur mit Besen */
+const SWEEPING = ['sweepA', 'sweepB'] as const;
+export type Pose = (typeof POSES)[number] | (typeof SWEEPING)[number];
 export const CELL_W = 48;
 export const CELL_H = 72;
 /** Fußpunkt der Figur in der Zelle */
@@ -31,6 +33,8 @@ interface Look {
   role?: Role;
   suit?: boolean;
   headless?: boolean;
+  /** Muster des Oberteils */
+  pattern?: number;
 }
 
 const INK = '#33302b';
@@ -55,8 +59,9 @@ function outlined(c: Ctx, fill: string, width = 1.2) {
 }
 
 function drawPerson(c: Ctx, look: Look, pose: Pose) {
-  const sit = pose === 'sit';
-  const drop = sit ? 3 : pose === 'stand' ? 0 : -1;
+  const sit = pose === 'sit' || pose === 'sitBlink';
+  const sweeping = pose === 'sweepA' || pose === 'sweepB';
+  const drop = sit ? 3 : pose === 'walkA' || pose === 'walkB' ? -1 : 0;
   c.lineJoin = 'round';
   c.lineCap = 'round';
 
@@ -72,10 +77,15 @@ function drawPerson(c: Ctx, look: Look, pose: Pose) {
     c.moveTo(x, 50 + drop);
     if (sit) { c.lineTo(x + 5, 54); c.lineTo(x + 5, 62); }
     else c.lineTo(x + dx, 62);
-    c.strokeStyle = look.role ? '#e9e4d8' : look.legs;
+    c.strokeStyle = look.legs;
     c.lineWidth = 5;
     c.stroke();
-    pill(c, x + (sit ? 5 : dx) - 2.5, 61, 7, 4, 2, INK);
+    // hinteres Bein und Beininnenseite liegen im Schatten
+    c.strokeStyle = 'rgba(40,34,28,.16)';
+    c.lineWidth = x === 28 ? 5 : 1.5;
+    c.stroke();
+    pill(c, x + (sit ? 5 : dx) - 2.5, 61, 7.4, 4, 2, INK);
+    pill(c, x + (sit ? 5 : dx) + 1.4, 61.7, 2.2, 1.1, .5, 'rgba(255,255,255,.35)');
   }
 
   c.save();
@@ -90,10 +100,11 @@ function drawPerson(c: Ctx, look: Look, pose: Pose) {
   c.quadraticCurveTo(12, 44, 18, 32);
   c.closePath();
   outlined(c, look.top);
+  drawClothes(c, look);
 
   // Arme
   c.strokeStyle = INK;
-  for (const [x1, x2] of [[17, 12.5 - swing / 2], [31, 35.5 + swing / 2]]) {
+  for (const [x1, x2] of [[17, sweeping ? 26 : 12.5 - swing / 2], [31, 35.5 + swing / 2]]) {
     c.beginPath();
     c.moveTo(x1, 36);
     c.quadraticCurveTo(x2, 40, x2, 46);
@@ -113,6 +124,11 @@ function drawPerson(c: Ctx, look: Look, pose: Pose) {
     c.beginPath();
     c.moveTo(24, 33); c.lineTo(24, 54);
     c.strokeStyle = '#b9b2a2'; c.lineWidth = 1; c.stroke();
+    // Kragen und Brusttasche mit Kugelschreibern
+    c.beginPath(); c.moveTo(20, 31.5); c.lineTo(24, 38); c.lineTo(21, 40); c.closePath(); c.moveTo(28, 31.5); c.lineTo(24, 38); c.lineTo(27, 40); c.closePath();
+    outlined(c, '#ffffff', .8);
+    c.strokeStyle = '#b9b2a2'; c.lineWidth = 1; c.strokeRect(15.5, 43, 5, 5);
+    pill(c, 16.6, 41, 1, 3.4, .4, '#a8432c'); pill(c, 18.4, 41, 1, 3.4, .4, '#44678c');
     c.beginPath();
     c.moveTo(20, 32); c.quadraticCurveTo(21, 43, 27, 42);
     c.strokeStyle = '#2f6f6a'; c.lineWidth = 1.6; c.stroke();
@@ -150,10 +166,64 @@ function drawPerson(c: Ctx, look: Look, pose: Pose) {
   }
 
   if (!look.headless) {
+    c.save();
     c.translate(24, 21);
-    drawHead(c, look);
+    drawHead(c, look, pose === 'blink' || pose === 'sitBlink');
+    c.restore();
   }
+  if (look.role === 'janitor' && !sit) drawBroom(c, pose);
   c.restore();
+}
+
+/** Schatten, Muster und Knöpfe; der Umriss des Rumpfs ist noch der aktuelle Pfad */
+function drawClothes(c: Ctx, look: Look) {
+  c.save();
+  c.clip();
+  if (look.pattern === 1) {
+    c.fillStyle = 'rgba(255,250,240,.5)';
+    for (const y of [37, 42.5, 48]) c.fillRect(10, y, 28, 2.4);
+  } else if (look.pattern === 2) {
+    c.fillStyle = 'rgba(40,34,28,.2)';
+    for (const x of [16, 22, 28, 34]) c.fillRect(x, 28, 1.6, 30);
+    for (const y of [36, 42, 48]) c.fillRect(10, y, 28, 1.6);
+  } else if (look.pattern === 3) {
+    c.fillStyle = 'rgba(255,250,240,.55)';
+    for (const [x, y] of [[17, 38], [24, 42], [31, 38], [18, 47], [29, 48], [24, 52]]) { c.beginPath(); c.arc(x, y, 1.3, 0, 7); c.fill(); }
+  }
+  if (look.role === 'janitor') {
+    // Latzhose mit Schlüsselbund
+    c.fillStyle = look.legs;
+    c.beginPath(); c.roundRect(18, 39, 12, 20, 2); c.rect(10, 48, 28, 10); c.fill();
+    c.fillRect(18, 30, 2.6, 10); c.fillRect(27.4, 30, 2.6, 10);
+    c.fillStyle = '#f2c230';
+    for (const x of [19.3, 28.7]) { c.beginPath(); c.arc(x, 40.5, 1.1, 0, 7); c.fill(); }
+    c.strokeStyle = 'rgba(40,34,28,.45)'; c.lineWidth = .9; c.strokeRect(21, 42.5, 6, 4.5);
+  }
+  c.fillStyle = 'rgba(40,34,28,.13)';
+  c.beginPath(); c.moveTo(28, 28); c.quadraticCurveTo(33, 44, 28, 58); c.lineTo(40, 58); c.lineTo(40, 28); c.closePath(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.16)';
+  c.beginPath(); c.ellipse(18, 40, 2.4, 7, .15, 0, 7); c.fill();
+  c.restore();
+}
+
+function drawBroom(c: Ctx, pose: Pose) {
+  const [x1, y1, x2, y2] = pose === 'sweepA' ? [25, 30, 41, 58] : pose === 'sweepB' ? [33, 28, 31, 60] : pose === 'stand' || pose === 'blink' ? [37, 22, 38, 58] : [28, 24, 43, 53];
+  c.lineCap = 'round';
+  for (const [width, color] of [[3.6, INK], [2, '#c99667']] as const) {
+    c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.lineWidth = width; c.strokeStyle = color; c.stroke();
+  }
+  c.save();
+  c.translate(x2, y2);
+  c.rotate(Math.atan2(y2 - y1, x2 - x1) - Math.PI / 2);
+  c.beginPath(); c.moveTo(-3, -1); c.lineTo(3, -1); c.lineTo(5, 6.5); c.lineTo(-5, 6.5); c.closePath();
+  outlined(c, '#e0bd5a', 1.1);
+  c.strokeStyle = '#a8842c'; c.lineWidth = .8;
+  for (const x of [-2, 0, 2]) { c.beginPath(); c.moveTo(x * .7, 1); c.lineTo(x * 1.3, 6); c.stroke(); }
+  pill(c, -3.4, -2, 6.8, 2.6, 1, '#a8432c');
+  c.restore();
+  // die Hand am Stiel
+  const k = .55;
+  c.beginPath(); c.arc(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, 2.5, 0, 7); outlined(c, '#e2a97c', .9);
 }
 
 /** Erinnerungszettel */
@@ -216,12 +286,13 @@ function drawBalloon(c: Ctx, look: Look, shock: boolean) {
 }
 
 /** Kopf: weiches Rechteck, leicht nach vorn geneigt; Ursprung ist die Kopfmitte */
-function drawHead(c: Ctx, look: Look) {
+function drawHead(c: Ctx, look: Look, blink = false) {
   c.lineJoin = 'round';
   c.lineCap = 'round';
   c.save();
   const tired = look.disease === 'montagitis';
   if (tired) { c.translate(0, 3); c.rotate(0.2); }
+  if (look.disease !== 'tabellenblick') { c.beginPath(); c.arc(-10.5, 1.5, 3, 0, 7); outlined(c, tired ? mix(look.skin) : look.skin); }
   c.beginPath();
   if (look.disease === 'tabellenblick') c.rect(-14, -13, 28, 24);
   else c.roundRect(-11, -11, 22, 22, [10, 10, 9, 9]);
@@ -237,9 +308,19 @@ function drawHead(c: Ctx, look: Look) {
     c.stroke();
     c.beginPath(); c.rect(-14, -13, 28, 24); c.strokeStyle = INK; c.lineWidth = 1.4; c.stroke();
   } else {
+    // Rundung: Schatten am Kinn, rote Backen
+    c.save();
+    c.beginPath(); c.roundRect(-10.4, -10.4, 20.8, 20.8, [9.5, 9.5, 8.5, 8.5]); c.clip();
+    c.fillStyle = 'rgba(40,34,28,.11)';
+    c.beginPath(); c.rect(-12, -12, 24, 24); c.ellipse(-1.5, -3, 12, 12.5, 0, 0, 7, true); c.fill();
+    if (!tired) {
+      c.fillStyle = 'rgba(216,64,43,.2)';
+      for (const x of [-4.5, 9]) { c.beginPath(); c.arc(x, 4, 2.4, 0, 7); c.fill(); }
+    }
+    c.restore();
     drawHair(c, look);
   }
-  drawFace(c, look);
+  drawFace(c, look, blink);
 
   if (look.disease === 'montagitis') {
     // Schlafmütze mit Bommel
@@ -294,6 +375,27 @@ function drawHead(c: Ctx, look: Look) {
     pill(c, -13, -3, 4, 7, 2, INK);
     c.beginPath(); c.moveTo(-11, 4); c.quadraticCurveTo(-6, 9, 0, 8); c.lineWidth = 1.2; c.stroke();
   }
+  if (look.role === 'nurse') {
+    c.beginPath(); c.moveTo(-8, -9); c.lineTo(-6, -16); c.quadraticCurveTo(1, -18.5, 8, -16); c.lineTo(10, -9); c.quadraticCurveTo(1, -12, -8, -9); c.closePath();
+    outlined(c, '#fffaf0', 1.1);
+    pill(c, .2, -16, 1.8, 5, .3, '#c8452f'); pill(c, -1.4, -14.4, 5, 1.8, .3, '#c8452f');
+  }
+  if (look.role === 'doctor') {
+    // Stirnspiegel
+    c.beginPath(); c.moveTo(-11, -5); c.quadraticCurveTo(0, -9, 11, -5); c.strokeStyle = INK; c.lineWidth = 1.8; c.stroke();
+    c.beginPath(); c.arc(4, -8.5, 3.9, 0, 7); outlined(c, '#dfe8ea', 1.1);
+    c.beginPath(); c.arc(4, -8.5, 1.1, 0, 7); c.fillStyle = INK; c.fill();
+    c.beginPath(); c.arc(4, -8.5, 2.6, 3.4, 4.6); c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.stroke();
+  }
+  if (look.role === 'janitor') {
+    // Kappe und ein Schnauzer, der alles gesehen hat
+    c.beginPath(); c.moveTo(-12, -5); c.quadraticCurveTo(-12, -16, 0, -16); c.quadraticCurveTo(11.5, -16, 12, -6); c.closePath();
+    outlined(c, '#3f5f80', 1.2);
+    c.beginPath(); c.moveTo(1, -6.5); c.quadraticCurveTo(12, -9, 18, -4.5); c.quadraticCurveTo(10, -4, 1, -4.5); c.closePath();
+    outlined(c, '#2f4a66', 1.1);
+    c.beginPath(); c.moveTo(3, 3.4); c.quadraticCurveTo(-1.5, 3.6, -3.5, 7.2); c.quadraticCurveTo(0, 8, 3, 6); c.quadraticCurveTo(6.5, 8, 9.6, 7); c.quadraticCurveTo(8, 3.4, 3, 3.4); c.closePath();
+    outlined(c, look.hair, .8);
+  }
   c.restore();
 }
 
@@ -322,7 +424,7 @@ function drawHair(c: Ctx, look: Look) {
   c.fill();
 }
 
-function drawFace(c: Ctx, look: Look) {
+function drawFace(c: Ctx, look: Look, blink: boolean) {
   if (look.disease === 'tabellenblick') {
     for (const x of [-5.5, 3.5]) {
       pill(c, x, -5, 8, 8, .5, '#eaf4e4');
@@ -338,12 +440,22 @@ function drawFace(c: Ctx, look: Look) {
   } else {
     const tired = look.disease === 'montagitis';
     for (const x of [-1, 7]) {
-      c.beginPath(); c.arc(x, 0, 1.7, 0, 7); c.fillStyle = INK; c.fill();
+      if (blink && !tired) {
+        c.beginPath(); c.moveTo(x - 1.9, .4); c.quadraticCurveTo(x, 1.6, x + 1.9, .4); c.strokeStyle = INK; c.lineWidth = 1.3; c.stroke();
+        continue;
+      }
+      c.beginPath(); c.arc(x, 0, 1.8, 0, 7); c.fillStyle = INK; c.fill();
+      c.beginPath(); c.arc(x + .6, -.7, .6, 0, 7); c.fillStyle = '#ffffff'; c.fill();
       if (tired) {
         pill(c, x - 3, -3, 6, 3, 1, mix(look.skin));
         c.beginPath(); c.moveTo(x - 2.6, 0); c.lineTo(x + 2.6, 0); c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke();
       }
     }
+  }
+  if (look.role === 'janitor') {
+    // Brauen im Dauerprotest
+    c.beginPath(); c.moveTo(-3.6, -3.6); c.lineTo(1, -2); c.moveTo(9.4, -3.6); c.lineTo(5, -2); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke();
+    return;
   }
   c.beginPath();
   if (look.disease === 'funkloch') {
@@ -367,24 +479,25 @@ export class PeopleAtlas {
   constructor() {
     const looks: [string, Look][] = [];
     for (let v = 0; v < 4; v++) {
-      const base = { skin: SKINS[v], hair: HAIRS[(v * 3 + 1) % 4], hairStyle: v, top: TOPS[v], legs: LEGS[v] };
+      const base = { skin: SKINS[v], hair: HAIRS[(v * 3 + 1) % 4], hairStyle: v, top: TOPS[v], legs: LEGS[v], pattern: v };
       for (const disease of [...DISEASE_IDS, undefined]) {
         for (const isPrivate of [false, true]) {
           looks.push([PeopleAtlas.patientKey(disease, isPrivate, v), { ...base, disease, isPrivate, headless: disease === 'egoblaehung' }]);
         }
       }
     }
-    const coats: Record<Role, string> = { doctor: '#f7f3e8', nurse: '#5fa8a0', receptionist: '#dba53a' };
+    const coats: Record<Role, string> = { doctor: '#f7f3e8', nurse: '#5fa8a0', receptionist: '#dba53a', janitor: '#c97a4a' };
     for (const role of Object.keys(coats) as Role[]) {
       for (let v = 0; v < 3; v++) {
-        looks.push([`${role}-${v}`, { skin: SKINS[(v + 1) % 4], hair: HAIRS[v], hairStyle: (v + 1) % 4, top: coats[role], legs: '#e9e4d8', role }]);
+        looks.push([`${role}-${v}`, { skin: SKINS[(v + 1) % 4], hair: HAIRS[v], hairStyle: (v + 1) % 4, top: coats[role], legs: role === 'janitor' ? '#4a6f94' : '#e9e4d8', pattern: role === 'janitor' ? 2 : 0, role }]);
       }
     }
     looks.push(['inspector-0', { skin: SKINS[0], hair: HAIRS[3], hairStyle: 3, top: '#59606b', legs: '#454b55', suit: true }]);
     const canvas = document.createElement('canvas');
     const heads = looks.filter(([key]) => key.startsWith('p-ok-0')).flatMap(([, look], v) =>
       (['proud', 'shock', 'plain'] as Face[]).map(face => ({ face, look, v })));
-    const rows = Math.ceil((looks.length * POSES.length + heads.length) / COLS);
+    const posesOf = (look: Look): readonly Pose[] => (look.role === 'janitor' ? [...POSES, ...SWEEPING] : POSES);
+    const rows = Math.ceil((looks.reduce((sum, [, look]) => sum + posesOf(look).length, 0) + heads.length) / COLS);
     canvas.width = COLS * CELL_W * SCALE;
     canvas.height = rows * CELL_H * SCALE;
     const c = canvas.getContext('2d')!;
@@ -401,7 +514,7 @@ export class PeopleAtlas {
       this.textures.set(key, new Texture({ source: sheet.source, frame: new Rectangle(x, y, CELL_W * SCALE, CELL_H * SCALE) }));
       spots.set(key, { x, y });
     };
-    for (const [key, look] of looks) for (const pose of POSES) cell(`${key}-${pose}`, () => drawPerson(c, look, pose));
+    for (const [key, look] of looks) for (const pose of posesOf(look)) cell(`${key}-${pose}`, () => drawPerson(c, look, pose));
     for (const { face, look, v } of heads) {
       cell(`head-${face}-${v}`, () => {
         if (face !== 'plain') return drawBalloon(c, look, face === 'shock');

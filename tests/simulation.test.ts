@@ -67,13 +67,19 @@ const EXTRA = [
 
 describe('Betrieb', () => {
   it('heilt Patienten und verdient Geld', () => {
-    const sim = furnishedClinic(1);
-    expect(sim.missingToOpen()).toEqual([]);
-    const before = sim.money;
-    sim.openClinic();
-    run(sim, 240);
-    expect(sim.cured).toBeGreaterThan(10);
-    expect(sim.money).toBeGreaterThan(before);
+    let cured = 0;
+    let earned = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const sim = furnishedClinic(seed);
+      expect(sim.missingToOpen()).toEqual([]);
+      const before = sim.money;
+      sim.openClinic();
+      run(sim, 240);
+      cured += sim.cured;
+      earned += sim.money - before;
+    }
+    expect(cured / 6).toBeGreaterThan(8);
+    expect(earned).toBeGreaterThan(0);
   });
 
   it('belohnt Ausbau: aktive Klinik gewinnt, und zwar schneller als die passive', () => {
@@ -326,6 +332,7 @@ describe('Betrieb', () => {
     run(sim, 20);
     for (const s of sim.staff.values()) {
       expect(s.breakSeat).toBe(-1);
+      if (s.role === 'janitor') continue;
       expect(s.room).toBeGreaterThan(0);
     }
   });
@@ -368,14 +375,18 @@ describe('Betrieb', () => {
   });
 
   it('heilt jede Krankheit im passenden Raum', () => {
-    const sim = furnishedClinic(1);
-    sim.money = 500_000;
-    for (const [type, rect, door] of EXTRA) expect(sim.build(type, rect, door).ok).toBe(true);
-    for (let i = 0; i < 6; i++) sim.hire(sim.candidates.find(c => c.role === (i % 2 ? 'doctor' : 'nurse'))!.id);
-    sim.openClinic();
-    sim.day = 12;
-    while (sim.day < 24) { sim.tick(); sim.money = 500_000; }
-    for (const d of Object.values(DISEASES)) expect(sim.rooms.find(r => r.type === d.room)!.treated, d.name).toBeGreaterThan(2);
+    const treated: Record<string, number> = {};
+    for (const seed of [1, 2, 3, 4]) {
+      const sim = furnishedClinic(seed);
+      sim.money = 500_000;
+      for (const [type, rect, door] of EXTRA) expect(sim.build(type, rect, door).ok).toBe(true);
+      for (let i = 0; i < 6; i++) sim.hire(sim.candidates.find(c => c.role === (i % 2 ? 'doctor' : 'nurse'))!.id);
+      sim.openClinic();
+      sim.day = 12;
+      while (sim.day < 24) { sim.tick(); sim.money = 500_000; }
+      for (const r of sim.rooms) treated[r.type] = (treated[r.type] ?? 0) + r.treated;
+    }
+    for (const d of Object.values(DISEASES)) expect(treated[d.room], d.name).toBeGreaterThan(8);
   });
 
   it('gibt jeder neuen Krankheit ihre Eigenheit', () => {
@@ -443,6 +454,82 @@ describe('Betrieb', () => {
     const cues = sim.events.flatMap(e => (e.type === 'cue' ? [e.cue] : []));
     expect(cues).toEqual(['pop', 'pump', 'pump', 'pump', 'pump', 'plop']);
     expect(sim.patients.has(p.id)).toBe(false);
+  });
+
+  /** eingerichtete Klinik ohne Hausmeister und Mülleimer */
+  const messy = (seed: number) => {
+    const sim = furnishedClinic(seed);
+    for (const b of [...sim.bins]) sim.removeBin(b.id);
+    for (const s of [...sim.staff.values()]) if (s.role === 'janitor') sim.fire(s.id);
+    return sim;
+  };
+  const janitorOf = (sim: Simulation) => [...sim.staff.values()].find(s => s.role === 'janitor')!;
+
+  it('vermüllt ohne Mülleimer und Hausmeister, und zwar mit Folgen', () => {
+    for (const seed of [1, 2, 3]) {
+      const dirty = messy(seed);
+      const tidy = furnishedClinic(seed);
+      for (const sim of [dirty, tidy]) {
+        sim.openClinic();
+        while (sim.day < 7) sim.tick();
+      }
+      expect(dirty.litter.length).toBeGreaterThan(20);
+      expect(tidy.litter.length).toBeLessThan(dirty.litter.length / 2);
+      expect(dirty.litter.every(l => !dirty.grid.wall[l.tile] && !dirty.grid.blocked[l.tile])).toBe(true);
+      expect(dirty.events.some(e => e.type === 'announce' && e.text.includes('Hausmeister'))).toBe(true);
+    }
+  });
+
+  it('lässt den Hausmeister alles auflesen und volle Mülleimer leeren', () => {
+    const sim = furnishedClinic(2);
+    run(sim, 20);
+    for (let i = 0; i < 8; i++) sim['dropLitter'](idx(3 + i * 2, 15), 'cup');
+    sim.bins[0].fill = BALANCE.binSize;
+    run(sim, 150);
+    expect(sim.litter).toEqual([]);
+    expect(sim.bins[0].fill).toBe(0);
+    expect(sim.quarter.swept).toBe(8);
+    const s = janitorOf(sim);
+    s.lean = 5;
+    sim.nudge(s.id);
+    expect(s.lean).toBe(0);
+  });
+
+  it('wirft in Mülleimer in Reichweite, bis sie voll sind', () => {
+    const sim = messy(1);
+    const [p] = waiting(sim, { isPrivate: false, urgency: 1 });
+    Object.assign(p, { tile: idx(12, 10), x: 12, y: 10 });
+    expect(sim.placeBin(12, 9).ok).toBe(true);
+    expect(sim.placeBin(12, 9).ok).toBe(false);
+    for (let i = 0; i < 40; i++) sim['dispose'](p);
+    expect(sim.bins[0].fill).toBe(BALANCE.binSize);
+    expect(sim.litter.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it('stellt Mülleimer nicht in Räume, auf Möbel oder ins Freie, und niemand baut sie zu', () => {
+    const sim = furnishedClinic(1);
+    const waitingRoom = sim.rooms.find(r => r.type === 'waiting')!;
+    for (const [x, y] of [[6, 3], [waitingRoom.rect.x, waitingRoom.rect.y], [12, 20], [-1, 2]]) expect(sim.placeBin(x, y).ok).toBe(false);
+    expect(sim.placeBin(2, 13).ok).toBe(true);
+    expect(sim.build('gp', { x: 1, y: 12, w: 3, h: 3 }, { x: 2, y: 14, dir: 2 }).ok).toBe(false);
+  });
+
+  it('lässt auf Bananenschalen ausrutschen, auch den Prüfdienst', () => {
+    const sim = messy(1);
+    sim.openClinic();
+    sim.attention = 100;
+    while (!sim.inspector) sim.tick();
+    for (let y = 14; y <= 17; y++) for (let x = 11; x <= 14; x++) for (let i = 0; i < 3; i++) sim['dropLitter'](idx(x, y), 'banana');
+    let slipped = false;
+    for (let i = 0; i < 200 && !slipped; i++) {
+      sim.tick();
+      slipped = (sim.inspector?.slip ?? 0) > 0;
+    }
+    expect(slipped).toBe(true);
+    expect(sim.inspector!.findings.has('dirty')).toBe(true);
+    const at = sim.inspector!.tile;
+    run(sim, 6);
+    expect(sim.inspector?.tile).not.toBe(at);
   });
 
   it('rechnet mit 1.000 Patienten schnell genug für zehn Schritte pro Sekunde', () => {

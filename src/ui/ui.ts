@@ -1,5 +1,5 @@
 import {
-  APPROVAL_RULES, BALANCE, BREAK_RULES, DISEASE_IDS, DISEASES, FINDINGS, QUEUE_ORDERS, ROLES, ROOM_MODES, ROOM_ORDER, ROOMS, URGENCY,
+  APPROVAL_RULES, BALANCE, BREAK_RULES, CLEANLINESS, DISEASE_IDS, DISEASES, FINDINGS, QUEUE_ORDERS, ROLES, ROOM_MODES, ROOM_ORDER, ROOMS, URGENCY,
   type ApprovalRule, type BreakRule, type QueueOrder, type Role, type RoomMode, type RoomType,
 } from '../sim/content';
 import { CAMPAIGN, CLINICS, gradeFor, GRADES, isUnlocked, type CampaignId, type GoalKind, type Grade } from '../sim/campaign';
@@ -15,7 +15,7 @@ export interface UiHost {
   sim: Simulation;
   speed: number;
   selection: Selection;
-  buildType: RoomType | null;
+  buildType: RoomType | 'bin' | null;
   /** es läuft eine Partie, zu der man zurückkehren kann */
   playing: boolean;
   sound: Sound;
@@ -24,7 +24,7 @@ export interface UiHost {
   load(slot: Slot): boolean;
   exportSave(): void;
   importSave(done: (ok: boolean) => void): void;
-  chooseRoom(type: RoomType): void;
+  chooseRoom(type: RoomType | 'bin'): void;
   /** Bild derer, die in diesem Raum behandelt werden */
   portrait(type: RoomType): string | null;
 }
@@ -41,6 +41,9 @@ const GOALS: Record<GoalKind, (n: number) => string> = {
 };
 const medal = (g: Grade) => `<span class="medal g${g}" role="img" aria-label="${GRADES[g]}">${'★'.repeat(g)}</span>`;
 const stars = (skill: number) => '★'.repeat(Math.max(1, Math.round(skill * 5))).padEnd(5, '☆');
+
+/** ihr Können spielt keine Rolle, nur das Tempo */
+const unskilled = (r: Role) => r === 'receptionist' || r === 'janitor';
 
 export class Ui {
   private tab: Tab = 'clinic';
@@ -69,10 +72,12 @@ export class Ui {
     switch (action) {
       case 'speed': host.speed = n; break;
       case 'tab': this.tab = arg as Tab; break;
-      case 'room': host.chooseRoom(arg as RoomType); break;
+      case 'room': host.chooseRoom(arg as RoomType | 'bin'); break;
       case 'hire': sim.hire(n); host.sound.play('hire'); break;
       case 'fire': sim.fire(n); host.sound.play('slam'); host.selection = null; break;
       case 'sell': sim.sell(n); host.sound.play('demolish'); host.selection = null; break;
+      case 'unbin': sim.removeBin(n); host.sound.play('demolish'); host.selection = null; break;
+      case 'nudge': sim.nudge(n); break;
       case 'close': host.selection = null; break;
       case 'open': sim.openClinic(); break;
       case 'order': sim.order = arg as QueueOrder; break;
@@ -201,6 +206,8 @@ export class Ui {
         ${done(staffed('doctor'), 'Arzt oder Ärztin einstellen')}
         ${done(has('waiting'), 'Wartebereich bauen (empfohlen)')}
         ${done(has('lounge'), 'Pausenraum bauen (empfohlen)')}
+        ${done(staffed('janitor'), 'Hausmeister/in einstellen (empfohlen)')}
+        ${done(sim.bins.length > 0, 'Mülleimer aufstellen (empfohlen)')}
         ${treatments.map(t => done(has(t), `${ROOMS[t].name} bauen (empfohlen)`)).join('')}
       </ul>
       <button class="primary wide" data-do="open" ${missing.length ? 'disabled' : ''}>Klinik eröffnen</button>`;
@@ -215,6 +222,8 @@ export class Ui {
       ${sim.clinic === 'free' || sim.won ? '' : `<p class="chance">${this.chance(sim.clinic, sim.day)}</p>`}
       <h2>Es warten</h2>
       <dl class="queues">${queues}</dl>
+      <h2>Sauberkeit</h2>
+      ${this.cleanliness()}
       <h2>Wer kommt zuerst dran?</h2>
       ${(Object.keys(QUEUE_ORDERS) as QueueOrder[]).map(o => `<label class="switch"><input type="radio" name="order" data-do="order" data-arg="${o}" ${sim.order === o ? 'checked' : ''}>
         <span>${QUEUE_ORDERS[o].name}<small>${QUEUE_ORDERS[o].note}</small></span></label>`).join('')}
@@ -224,6 +233,13 @@ export class Ui {
       <label class="switch"><input type="checkbox" data-do="voice" ${this.readAloud ? 'checked' : ''}>
         <span>Durchsagen vorlesen<small>Mit der Stimme deines Browsers.</small></span></label>
       <p><small>Laufende Kosten: ${euro(sim.dailyCosts())} pro Tag</small></p>`;
+  }
+
+  private cleanliness(): string {
+    const { sim } = this.host;
+    const n = sim.litter.length;
+    const missing = [sim.hasRole('janitor') ? '' : 'Es fehlt jemand mit Besen.', sim.bins.length ? '' : 'Es gibt keinen einzigen Mülleimer.'].filter(Boolean).join(' ');
+    return `<p><small>${n ? `Am Boden ${n === 1 ? 'liegt 1 Stück' : `liegen ${n} Stück`} Müll. ` : ''}${CLEANLINESS.filter(c => n >= c.from).at(-1)!.text}${missing ? `<br><b>${missing}</b>` : ''}</small></p>`;
   }
 
   /** Welches Stethoskop ist noch drin? */
@@ -280,6 +296,11 @@ export class Ui {
 
   private buildPanel(): string {
     const { sim, buildType } = this.host;
+    const bin = `<button class="item" style="--c:#4f7a3f" data-do="room" data-arg="bin" aria-pressed="${buildType === 'bin'}" ${sim.money < BALANCE.binCost ? 'disabled' : ''}>
+      <i></i><b>Mülleimer</b><span class="price">${euro(BALANCE.binCost)}</span>
+      ${sim.bins.length ? `<small class="built">✓ ${sim.bins.length}× aufgestellt</small>` : ''}
+      <small>Ohne Mülleimer wird der Boden zu einem. Am besten dort, wo gewartet wird.</small>
+      <small>Wird von Hausmeister/in geleert, 1 × 1</small></button>`;
     return ROOM_ORDER.filter(t => this.arrivesOn(t) !== Infinity).map(t => {
       const d = ROOMS[t];
       const built = sim.rooms.filter(r => r.type === t).length;
@@ -289,7 +310,7 @@ export class Ui {
         <small>${d.description}</small>
         ${this.host.portrait(t) ? `<small class="who"><img src="${this.host.portrait(t)}" alt="">Hilft bei: ${Object.values(DISEASES).find(x => x.room === t)!.name}</small>` : ''}
         <small>${d.role ? `Braucht: ${ROLES[d.role].name}` : 'Braucht kein Personal'}, mind. ${d.minW} × ${d.minH}</small>
-        ${this.arrivesOn(t) ? `<small><b>Gebraucht ab Tag ${this.arrivesOn(t)}</b></small>` : ''}</button>`;
+        ${this.arrivesOn(t) ? `<small><b>Gebraucht ab Tag ${this.arrivesOn(t)}</b></small>` : ''}</button>${t === 'waiting' ? bin : ''}`;
     }).join('');
   }
 
@@ -308,7 +329,7 @@ export class Ui {
       <h2>Bewerbungen</h2>
       ${sim.candidates.map(c => `<button class="item" data-do="hire" data-arg="${c.id}">
         <i></i><b>${c.name}</b><span class="price">${euro(c.salary)}/Tag</span>
-        <small>${ROLES[c.role].name}${c.role === 'receptionist' ? '' : `, Können ${stars(c.skill)}`}, Tempo ${Math.round(c.speed * 100)} %</small>
+        <small>${ROLES[c.role].name}${unskilled(c.role) ? '' : `, Können ${stars(c.skill)}`}, Tempo ${Math.round(c.speed * 100)} %</small>
         <small>${c.trait}</small></button>`).join('') || '<p>Niemand. Nur der Traktor hat nochmals nachgefragt.</p>'}
       ${this.nextApplicants()}
       <p><small>Ein Klick stellt sofort ein. Das Team verteilt sich selbst auf die Räume.</small></p>`;
@@ -324,6 +345,10 @@ export class Ui {
     const { sim } = this.host;
     if (s.quitting) return 'Hat gekündigt';
     if (s.breakSeat >= 0) return 'Macht Pause';
+    if (s.role === 'janitor') {
+      const job = s.lean > 0 ? 'Lehnt am Besen' : !s.chore ? 'Sucht Schmutz, nicht sehr gründlich' : sim.bins.some(b => b.id === s.chore) ? 'Leert einen Mülleimer' : 'Kehrt';
+      return s.sendBreak ? `${job}, dann Pause` : job;
+    }
     const room = sim.rooms.find(r => r.id === s.room);
     const place = room ? ROOMS[room.type].name : 'Steht im Weg';
     return s.sendBreak ? `${place}, dann Pause` : place;
@@ -357,13 +382,14 @@ export class Ui {
     } else if (sel?.kind === 'staff') {
       const s = sim.staff.get(sel.id);
       if (s) {
-        body = `<h2>${s.name}</h2><p>${ROLES[s.role].name}</p><blockquote>${s.trait}</blockquote>
-          <dl>${s.role === 'receptionist' ? '' : `<dt>Können</dt><dd>${stars(s.skill)}</dd>`}<dt>Tempo</dt><dd>${Math.round(s.speed * 100)} %</dd>
+        body = `<h2>${s.name}</h2><p>${ROLES[s.role].name}</p><blockquote>${s.trait}</blockquote>${s.thought ? `<blockquote>„${s.thought}“</blockquote>` : ''}
+          <dl>${unskilled(s.role) ? '' : `<dt>Können</dt><dd>${stars(s.skill)}</dd>`}<dt>Tempo</dt><dd>${Math.round(s.speed * 100)} %</dd>
           <dt>Gehalt</dt><dd>${euro(s.salary)}/Tag</dd><dt>Einsatz</dt><dd>${this.staffStatus(s)}</dd></dl>
           <label>Energie ${this.energyMeter(s)}</label>
-          ${s.energy < BALANCE.exhaustedBelow ? '<p><small>Völlig erschöpft. Die Kündigung ist schon formuliert.</small></p>' : s.energy < BALANCE.tiredBelow ? '<p><small>Müde: arbeitet langsamer und macht mehr Fehler.</small></p>' : ''}`;
+          ${s.energy < BALANCE.exhaustedBelow ? `<p><small>Völlig erschöpft. ${s.role === 'janitor' ? 'Hält sich nur noch am Besen fest.' : 'Die Kündigung ist schon formuliert.'}</small></p>` : s.energy < BALANCE.tiredBelow ? `<p><small>Müde: arbeitet langsamer${s.role === 'janitor' ? '' : ' und macht mehr Fehler'}.</small></p>` : ''}`;
         const lounge = sim.rooms.some(r => r.type === 'lounge');
         if (s.breakSeat < 0 && !s.quitting) actions = `<button class="primary" data-do="break" data-arg="${s.id}" ${lounge && !s.sendBreak ? '' : 'disabled'}>${!lounge ? 'Kein Pausenraum' : s.sendBreak ? 'Pause ist vorgemerkt' : 'In die Pause schicken'}</button>${actions}`;
+        if (s.lean > 0 && s.breakSeat < 0) actions = `<button class="primary" data-do="nudge" data-arg="${s.id}">„Ist der Boden schon sauber?“</button>${actions}`;
         if (!s.quitting) actions += `<button class="danger" data-do="fire" data-arg="${s.id}">Entlassen</button>`;
       }
     } else if (sel?.kind === 'inspector') {
@@ -376,6 +402,14 @@ export class Ui {
           body += '<p><small>Eine Mehlspeise lässt vielleicht eine Beanstandung vergessen. Oder sie wird selbst eine.</small></p>';
           actions = `<button class="primary" data-do="cake">Golatsche anbieten (${euro(BALANCE.cakeCost)})</button>${actions}`;
         }
+      }
+    } else if (sel?.kind === 'bin') {
+      const b = sim.bins.find(x => x.id === sel.id);
+      if (b) {
+        const full = b.fill >= BALANCE.binSize;
+        body = `<h2>Mülleimer</h2><p>${full ? 'Voll. Ab jetzt wird rundherum gestapelt.' : b.fill >= BALANCE.binEmptyFrom ? 'Fast voll. Mit etwas Druck geht noch was.' : 'Nimmt alles an, auch ohne Überweisung.'}</p>
+          <dl><dt>Inhalt</dt><dd>${b.fill} von ${BALANCE.binSize}</dd></dl>`;
+        actions += `<button class="danger" data-do="unbin" data-arg="${b.id}">Entfernen (+${euro(BALANCE.binCost * BALANCE.refund)})</button>`;
       }
     } else if (sel?.kind === 'room') {
       const r = sim.rooms.find(x => x.id === sel.id);
@@ -551,7 +585,7 @@ export class Ui {
         ${row('Personal und Betrieb', euro(-r.costs))}${r.fines ? row(r.fines > 0 ? 'Prüfbesuche und Mehlspeisen' : 'Prämie für brave Kliniken', euro(-r.fines)) : ''}${row('<b>Ergebnis ohne Umbauten</b>', `<b>${euro(profit)}</b>`)}
         ${r.unpaid ? row('Wegen Limit nicht bezahlt', euro(r.unpaid)) : ''}${r.denied ? row('Ohne Bewilligung nicht bezahlt', euro(r.denied)) : ''}</dl>
       <h3>Menschen</h3>
-      <dl>${row('Geheilt', String(r.cured))}${row('Vor Wut gegangen', String(r.angry))}${row('An der Preisliste gescheitert', String(r.priced))}${row('Als dringend verlegt', String(r.transferred))}${r.quit ? row('Personal, das gekündigt hat', String(r.quit)) : ''}</dl>
+      <dl>${row('Geheilt', String(r.cured))}${row('Vor Wut gegangen', String(r.angry))}${row('An der Preisliste gescheitert', String(r.priced))}${row('Als dringend verlegt', String(r.transferred))}${r.quit ? row('Personal, das gekündigt hat', String(r.quit)) : ''}${r.swept ? row('Müll vom Boden aufgelesen', `${r.swept} Stück`) : ''}</dl>
       <p class="remark">${remark}</p>
       <button class="primary" data-do="dismiss">Zur Kenntnis genommen</button>`, true);
   }

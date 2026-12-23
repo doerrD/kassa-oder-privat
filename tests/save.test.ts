@@ -15,6 +15,7 @@ describe('Spielstand', () => {
   it('läuft nach dem Laden exakt gleich weiter, egal wann gespeichert wurde', () => {
     let withInspector = 0;
     let withApproval = 0;
+    let withChore = 0;
     for (const seed of [1, 2, 3]) {
       const original = furnishedClinic(seed);
       original.order = 'wallet';
@@ -25,6 +26,7 @@ describe('Spielstand', () => {
         run(original, 173);
         withInspector += Number(!!original.inspector);
         withApproval += original.pendingApprovals().length;
+        withChore += [...original.staff.values()].filter(s => s.chore).length;
         const copy = deserialize(serialize(original));
         expect(state(copy)).toBe(state(original));
         const reference = deserialize(serialize(original));
@@ -39,6 +41,7 @@ describe('Spielstand', () => {
     }
     expect(withInspector).toBeGreaterThan(0);
     expect(withApproval).toBeGreaterThan(0);
+    expect(withChore).toBeGreaterThan(0);
   });
 
   it('vergisst kein Feld der Simulation', () => {
@@ -73,6 +76,8 @@ describe('Spielstand', () => {
     expect(broken(d => { d.sim.money = null; })).toThrow();
     expect(broken(d => { d.sim.rooms[0].type = 'casino'; })).toThrow();
     expect(broken(d => { d.sim.queues.gp = [12345]; })).toThrow();
+    expect(broken(d => { d.sim.bins[0].tile = 9999; })).toThrow();
+    expect(broken(d => { d.sim.litter = [{ id: 1, tile: 3, kind: 'sofa', ox: 0, oy: 0 }]; })).toThrow();
     expect(broken(() => {})).not.toThrow();
   });
 
@@ -88,6 +93,24 @@ describe('Spielstand', () => {
     sim.openClinic();
     run(sim, 1800);
     expect(sim.cured).toBeGreaterThan(3);
+  });
+
+  it('lädt Spielstände aus der Zeit vor dem Hausmeister', () => {
+    const old = furnishedClinic(1);
+    old.openClinic();
+    run(old, 600);
+    const d = JSON.parse(serialize(old));
+    d.sim.version = 5;
+    for (const k of ['litter', 'bins', 'wet']) delete d.sim[k];
+    delete d.sim.quarter.swept;
+    d.sim.staff = d.sim.staff.filter((s: any) => s.role !== 'janitor');
+    for (const s of d.sim.staff) for (const k of ['slip', 'chore', 'work', 'lean', 'thought']) delete s[k];
+    for (const p of d.sim.patients) for (const k of ['slip', 'trashIn']) delete p[k];
+    const sim = deserialize(JSON.stringify(d));
+    run(sim, 1800);
+    expect(sim.litter.length).toBeGreaterThan(0);
+    expect(sim.candidates.some(c => c.role === 'janitor')).toBe(true);
+    expect(sim.cured).toBeGreaterThan(old.cured);
   });
 
   it('entschärft HTML in fremden Dateien', () => {

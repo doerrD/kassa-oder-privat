@@ -13,8 +13,9 @@ Eine humorvolle Kliniksimulation im Browser (TypeScript, PixiJS, Vite).
   - `content.ts`: Räume, Krankheiten, Macken, Durchsagen, Preise und Balancing
   - `campaign.ts`: Kliniken der Kampagne mit Zielen, Besonderheiten und abweichenden Werten
   - `grid.ts`: Raster, Wände, Wegfindung
-  - `simulation.ts`: Patienten, Personal, Warteschlangen, Geld
+  - `simulation.ts`: Patienten, Personal, Warteschlangen, Geld, Müll und Hausmeister
 - `src/render/`: isometrische Darstellung, alle Figuren und Möbel werden im Code gezeichnet
+  - `people.ts` Figuren, `scenery.ts` Möbel, Gebäude und Umgebung, `walls.ts` Raumwände, Böden und Wandschmuck, `props.ts` Müll, Mülleimer und Fahrzeuge
 - `src/audio/`: Geräusche und Wartezimmermusik, vollständig im Browser erzeugt
 - `src/save.ts`: Spielstände im Browser und als Datei. Neue Zustände der Simulation gehören in `PLAIN_FIELDS`
 - `src/ui/`: Menüs als HTML über dem Spielfeld

@@ -1,7 +1,7 @@
 /** Alle Spielinhalte und Balancing-Werte. Wer Witze oder Preise ändern will, ist hier richtig. */
 
 export type RoomType = 'reception' | 'waiting' | 'gp' | 'caffeine' | 'unformat' | 'antenna' | 'ego' | 'studio' | 'deadline' | 'lostfound' | 'lounge';
-export type Role = 'doctor' | 'nurse' | 'receptionist';
+export type Role = 'doctor' | 'nurse' | 'receptionist' | 'janitor';
 export type DiseaseId = 'montagitis' | 'tabellenblick' | 'funkloch' | 'egoblaehung' | 'ohrwurm' | 'aufschieberitis' | 'passwortschwund';
 
 export interface RoomDef {
@@ -171,6 +171,7 @@ export const ROLES: Record<Role, { name: string; salary: number; task: string }>
   receptionist: { name: 'Empfangskraft', salary: 220, task: 'Empfang' },
   doctor: { name: 'Arzt/Ärztin', salary: 560, task: 'Sprechzimmer, Entformatierung, Kränkung, Fristen' },
   nurse: { name: 'Pflegekraft', salary: 340, task: 'Zapfsäule, Antennen, Tonstudio, Fundbüro' },
+  janitor: { name: 'Hausmeister/in', salary: 140, task: 'Kehren, Mülleimer leeren, Schimpfen' },
 };
 
 export interface Trait { text: string; skill: number; speed: number }
@@ -196,6 +197,13 @@ export const TRAITS: Record<Role, Trait[]> = {
     { text: 'Tippt mit zwei Fingern, aber mit welcher Wut!', skill: 0, speed: 1.25 },
     { text: 'Kann mit einer Augenbraue eine Schlange auflösen.', skill: 0, speed: 1.4 },
     { text: 'Besitzt siebzehn Stempel und benutzt alle.', skill: 0, speed: 0.9 },
+  ],
+  janitor: [
+    { text: 'War schon da, bevor es das Gebäude gab.', skill: 0, speed: 0.85 },
+    { text: 'Besitzt 140 Schlüssel. Keiner passt, alle klimpern.', skill: 0, speed: 1 },
+    { text: 'Weiß genau, wer das war. Sagt es aber nur dem Besen.', skill: 0, speed: 1.1 },
+    { text: 'Kehrt streng nach Vorschrift. Die Vorschrift ist selbst geschrieben.', skill: 0, speed: 0.95 },
+    { text: 'Hasst Schmutz persönlich. Der Schmutz weiß davon.', skill: 0, speed: 1.3 },
   ],
 };
 
@@ -248,6 +256,27 @@ export const EGO_REMARKS = [
 /** Komplimente zum Aufpumpen, sparsam dosiert */
 export const EGO_COMPLIMENTS = ['Schöne Schuhe!', 'Gut geparkt!', 'Sie atmen toll!', 'Pünktlich wie selten!', 'Nettes Ohr. Das linke.', 'Ordentlich gesessen!'];
 
+/** Was so auf dem Boden landet; Bananenschalen sind rutschig */
+export const LITTER_KINDS = ['cup', 'paper', 'tissue', 'can', 'flyer', 'banana'] as const;
+export type LitterKind = (typeof LITTER_KINDS)[number];
+/** Ausrufe beim Kehren und auf frisch gewischtem Boden */
+export const JANITOR_GRUMBLES = ['Schon wieder!', 'Bin ich hier der Butler?', 'Na servus.', 'Wer war das?', 'Daheim auch so?', 'Grad war’s sauber!', 'Des merk i mir.'];
+export const JANITOR_WET = ['Frisch gewischt!', 'Heast, da is nass!', 'Füße hoch!', 'Außen herum!'];
+/** Gedanken beim Abstützen auf dem Besen */
+export const JANITOR_RESTS = [
+  'Der Besen muss auch einmal stehen.',
+  'Ich lasse den Schmutz kurz wirken.',
+  'Das ist keine Pause. Das ist Bodenbeobachtung.',
+  'Laut Kollektivvertrag darf ich hier lehnen.',
+];
+/** Befund zum Boden: gilt ab so vielen herumliegenden Stück */
+export const CLEANLINESS: { from: number; text: string }[] = [
+  { from: 0, text: 'Man könnte vom Boden essen. Jemand tut es.' },
+  { from: 1, text: 'Ein paar Spuren menschlichen Lebens.' },
+  { from: 7, text: 'Es knirscht beim Gehen. Die Wartenden werden ungeduldiger.' },
+  { from: 14, text: 'Der Boden hat eine eigene Diagnose. Der Ruf leidet mit.' },
+];
+
 export type Urgency = 1 | 2 | 3;
 export const URGENCY: Record<Urgency, { name: string; note: string; color: number }> = {
   1: { name: 'Kann warten', note: 'Sagt der Triagebogen. Die Person sagt etwas anderes.', color: 0x4c9a68 },
@@ -298,7 +327,7 @@ export const RESIGNATIONS = [
   'hat gekündigt. Zum Abschied gab es einen Obstkorb. Er wurde abgelehnt.',
 ];
 
-export type Finding = 'tired' | 'wallet' | 'coincidence' | 'urgent' | 'crowd' | 'risk' | 'cake';
+export type Finding = 'tired' | 'wallet' | 'coincidence' | 'urgent' | 'crowd' | 'risk' | 'cake' | 'dirty';
 export const FINDINGS: Record<Finding, string> = {
   tired: 'Eine Fachkraft schläft im Stehen. Sie wurde für eine Garderobe gehalten.',
   wallet: 'Die Reihung erfolgt nach Geldbörsel. Auf Nachfrage hieß es, das sei Zufall.',
@@ -307,6 +336,7 @@ export const FINDINGS: Record<Finding, string> = {
   crowd: 'Es fehlen Sessel. Die Wartenden bezeichnen das Stehen als Therapie.',
   risk: 'Behandlungen ohne Bewilligung. Dass die Leute gesund sind, tut nichts zur Sache.',
   cake: 'Versuchte Beeinflussung durch eine Topfengolatsche. Sie war ausgezeichnet.',
+  dirty: 'Am Boden lag so viel, dass der Prüfbericht zuerst für Müll gehalten und dann dazugelegt wurde.',
 };
 
 export const BALANCE = {
@@ -355,15 +385,15 @@ export const BALANCE = {
   quitAfter: 55,
   startReputation: 50,
   dayLength: 60,
-  diagnosisFee: 120,
+  diagnosisFee: 130,
   privateFactor: 2.5,
   privateShare: 0.22,
   refund: 0.5,
-  roomUpkeep: 40,
+  roomUpkeep: 20,
   bankruptAt: -15000,
   /** Geduldsverlust pro Spielsekunde (von 100) */
-  drainStanding: 1.0,
-  drainSeated: 0.55,
+  drainStanding: 0.92,
+  drainSeated: 0.5,
   walkSpeed: 2.6,
   /** Ohrwurm: Reichweite in Feldern und Geduldsverlust für Umstehende */
   humRange: 2,
@@ -376,4 +406,33 @@ export const BALANCE = {
   postponeFor: 9,
   /** Passwortschwund: Anmeldedauer am Empfang */
   forgetfulFactor: 2,
+  /** Müll: Wartesekunden, bis jemand etwas loswerden will */
+  trashMin: 14,
+  trashMax: 42,
+  /** wie weit jemand für einen Mülleimer wirft, wie oft es danebengeht, wie viel hineinpasst */
+  binRange: 4.5,
+  binMiss: 0.12,
+  binSize: 10,
+  binCost: 120,
+  /** ab dieser Füllung wird der Mülleimer geleert */
+  binEmptyFrom: 7,
+  /** mehr bleibt nicht liegen */
+  litterMax: 60,
+  /** Reichweite und Geduldsverlust je Stück für Wartende, höchstens viermal */
+  litterRange: 2.5,
+  litterDrain: 0.1,
+  /** darüber leidet der Ruf (pro Sekunde und Stück) */
+  litterTolerated: 13,
+  litterReputation: 0.002,
+  /** so viel fällt bei einem Prüfbesuch auf */
+  litterFinding: 7,
+  slipChance: 0.6,
+  slipPatience: 8,
+  /** Sekunden je Stück und je Mülleimer */
+  sweepTime: 2,
+  emptyTime: 2.2,
+  wetChance: 0.35,
+  wetFor: 9,
+  /** Chance, sich nach getaner Arbeit auf den Besen zu stützen */
+  leanChance: 0.3,
 };
