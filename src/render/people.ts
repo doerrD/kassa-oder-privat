@@ -1,5 +1,6 @@
 import { Rectangle, Texture } from 'pixi.js';
 import { DISEASE_IDS, type DiseaseId, type Role } from '../sim/content';
+import type { Visitor } from '../sim/simulation';
 
 /** Alle Figuren werden beim Start in einen gemeinsamen Atlas gemalt. So bleibt auch eine volle Klinik schnell. */
 export const POSES = ['stand', 'walkA', 'walkB', 'sit', 'blink', 'sitBlink'] as const;
@@ -32,6 +33,7 @@ interface Look {
   isPrivate?: boolean;
   role?: Role;
   suit?: boolean;
+  visitor?: Visitor['role'];
   headless?: boolean;
   /** Muster des Oberteils */
   pattern?: number;
@@ -149,6 +151,7 @@ function drawPerson(c: Ctx, look: Look, pose: Pose) {
     pill(c, 34.5, 45, 5, 2.5, 1, INK);
     pill(c, 36, 50.5, 2.4, 2.4, .5, '#f2c230');
   }
+  if (look.visitor) drawVisitor(c, look.visitor);
   if (look.disease === 'aufschieberitis') {
     // lauter Erinnerungszettel
     for (const [x, y, a] of [[15, 47, -0.15], [27, 48, 0.12], [10, 41, 0.2], [32, 39, -0.2]]) note(c, x + 3.5, y + 1.5, a);
@@ -173,6 +176,38 @@ function drawPerson(c: Ctx, look: Look, pose: Pose) {
   }
   if (look.role === 'janitor' && !sit) drawBroom(c, pose);
   c.restore();
+}
+
+/** Schärpe und Riesenschere, Kamera oder Jubelschild */
+function drawVisitor(c: Ctx, role: Visitor['role']) {
+  if (role !== 'photographer') {
+    c.beginPath(); c.moveTo(20, 31); c.lineTo(24, 42); c.lineTo(28, 31); c.closePath(); c.fillStyle = '#f7f3e8'; c.fill();
+    c.beginPath(); c.moveTo(24, 32.5); c.lineTo(25.6, 39); c.lineTo(24, 42); c.lineTo(22.4, 39); c.closePath(); c.fillStyle = role === 'minister' ? '#a8432c' : '#5b7fa6'; c.fill();
+  }
+  if (role === 'minister') {
+    for (const [width, color] of [[7.4, INK], [6, '#c8452f'], [2, '#fffaf0']] as const) {
+      c.beginPath(); c.moveTo(17.5, 34); c.lineTo(32, 52); c.lineWidth = width; c.strokeStyle = color; c.lineCap = 'butt'; c.stroke();
+    }
+    c.lineCap = 'round';
+    c.save();
+    c.translate(36, 46);
+    c.rotate(0.5);
+    for (const s of [-1, 1]) {
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(s * 4.4, -17); c.lineTo(s * 0.4, -14); c.closePath(); outlined(c, '#dfe4e6', 1);
+      c.beginPath(); c.arc(s * 3.3, 5, 3, 0, 7); c.strokeStyle = INK; c.lineWidth = 3.4; c.stroke(); c.strokeStyle = '#f2c230'; c.lineWidth = 1.8; c.stroke();
+    }
+    c.restore();
+  } else if (role === 'photographer') {
+    c.beginPath(); c.moveTo(18, 32); c.lineTo(24, 41); c.lineTo(30, 32); c.strokeStyle = INK; c.lineWidth = 1.4; c.stroke();
+    pill(c, 16.5, 39.5, 15, 10.5, 2, INK); pill(c, 20, 37, 6, 4, 1, INK); pill(c, 28, 36, 4, 4.5, .8, '#fff1b8');
+    c.beginPath(); c.arc(24, 45, 4.2, 0, 7); outlined(c, '#8fb6c4', 1.6);
+    c.beginPath(); c.arc(22.8, 43.8, 1.2, 0, 7); c.fillStyle = '#ffffff'; c.fill();
+  } else {
+    // liest sich auch gespiegelt richtig
+    c.beginPath(); c.moveTo(36, 48); c.lineTo(39, 14); c.strokeStyle = INK; c.lineWidth = 2.6; c.stroke();
+    c.beginPath(); c.roundRect(29, 2, 18, 13, 2); outlined(c, '#fffaf0', 1.3);
+    c.fillStyle = '#a8432c'; c.font = '600 10px "Barlow Condensed"'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('OHO', 38, 9);
+  }
 }
 
 /** Schatten, Muster und Knöpfe; der Umriss des Rumpfs ist noch der aktuelle Pfad */
@@ -476,6 +511,12 @@ function drawFace(c: Ctx, look: Look, blink: boolean) {
     pill(c, 4.6, 3.8, 2, 2.6, .5, '#fffdf4');
     return;
   }
+  if (look.visitor === 'minister') {
+    // Wahlplakatlächeln
+    c.beginPath(); c.moveTo(-2.5, 4); c.quadraticCurveTo(3, 5.2, 8.6, 4); c.quadraticCurveTo(7, 9.4, 3, 9.4); c.quadraticCurveTo(-1, 9.4, -2.5, 4); c.closePath();
+    outlined(c, '#ffffff', 1.1);
+    return;
+  }
   c.beginPath();
   if (look.disease === 'funkloch') {
     c.setLineDash([1.6, 2]); c.moveTo(-1, 6.5); c.lineTo(8, 6.5);
@@ -512,6 +553,9 @@ export class PeopleAtlas {
       }
     }
     looks.push(['inspector-0', { skin: SKINS[0], hair: HAIRS[3], hairStyle: 3, top: '#59606b', legs: '#454b55', suit: true }]);
+    looks.push(['visitor-minister', { skin: SKINS[0], hair: HAIRS[0], hairStyle: 0, top: '#2f4a66', legs: '#263a50', visitor: 'minister' }]);
+    looks.push(['visitor-photographer', { skin: SKINS[1], hair: HAIRS[1], hairStyle: 2, top: '#a08a5c', legs: '#4d5568', visitor: 'photographer' }]);
+    looks.push(['visitor-aide', { skin: SKINS[2], hair: HAIRS[2], hairStyle: 1, top: '#6a655c', legs: '#4d4a44', visitor: 'aide' }]);
     const canvas = document.createElement('canvas');
     const heads = looks.filter(([key]) => key.startsWith('p-ok-0')).flatMap(([, look], v) =>
       (['proud', 'shock', 'plain'] as Face[]).map(face => ({ face, look, v })));
@@ -519,7 +563,9 @@ export class PeopleAtlas {
     // Bilder, die gleich aussähen oder nie vorkommen, teilen sich eine Zelle. Sonst sprengt der Atlas 4096 Pixel, mehr können manche Handys nicht.
     const twinOf = (look: Look, pose: Pose): Pose | null => {
       if (look.headless) return pose === 'blink' ? 'stand' : pose === 'sitBlink' ? 'sit' : null;
-      if (look.role || look.suit || look.disease) return null;
+      // im Pausenraum fällt ein fehlendes Blinzeln nicht auf
+      if (look.role) return pose === 'sitBlink' ? 'sit' : null;
+      if (look.disease) return null;
       return pose === 'sit' ? 'stand' : pose === 'sitBlink' ? 'blink' : null;
     };
     const rows = Math.ceil((looks.reduce((sum, [, look]) => sum + posesOf(look).filter(p => !twinOf(look, p)).length, 0) + heads.length) / COLS);

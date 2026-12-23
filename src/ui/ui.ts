@@ -1,13 +1,13 @@
 import { version } from '../../package.json';
 import {
-  APPROVAL_RULES, BALANCE, BREAK_RULES, CLEANLINESS, DISEASE_IDS, DISEASES, FINDINGS, lisp, QUEUE_ORDERS, ROLES, ROOM_MODES, ROOM_ORDER, ROOMS, URGENCY,
-  type ApprovalRule, type BreakRule, type QueueOrder, type Role, type RoomMode, type RoomType,
+  APPROVAL_RULES, BALANCE, BREAK_RULES, CLEANLINESS, DISEASE_IDS, DISEASES, FINDINGS, lisp, MINISTER_PLANS, PHOTOS, QUEUE_ORDERS, ROLES, ROOM_MODES, ROOM_ORDER, ROOMS, URGENCY,
+  type ApprovalRule, type BreakRule, type MinisterPlan, type QueueOrder, type Role, type RoomMode, type RoomType,
 } from '../sim/content';
 import { CAMPAIGN, CLINICS, gradeFor, GRADES, isUnlocked, type CampaignId, type GoalKind, type Grade } from '../sim/campaign';
 import type { Level, Sound } from '../audio/sound';
 import { readProgress, slotInfo, SLOTS, writeGentle, type SaveInfo, type Slot } from '../save';
 import type { Selection } from '../render/renderer';
-import type { InspectionResult, Patient, QuarterReport, Simulation, Staff } from '../sim/simulation';
+import type { InspectionResult, Patient, PhotoResult, QuarterReport, Simulation, Staff } from '../sim/simulation';
 
 export type StartMode = 'empty' | 'furnished' | 'stress' | `clinic:${CampaignId}`;
 type Tab = 'clinic' | 'build' | 'staff' | 'kassa';
@@ -89,6 +89,7 @@ export class Ui {
       case 'fax': sim.refax(n); host.sound.play('fax'); break;
       case 'risk': sim.allowRisk(n); break;
       case 'cake': sim.offerCake(); break;
+      case 'plan': sim.planMinister(arg as MinisterPlan); this.act('dismiss', ''); return;
       case 'mode': {
         const [id, mode] = arg.split(':');
         sim.setMode(Number(id), mode as RoomMode);
@@ -228,6 +229,7 @@ export class Ui {
       <h2>Es warten</h2>
       <dl class="queues">${queues}</dl>
       ${this.neighbour()}
+      ${this.visit()}
       <h2>Sauberkeit</h2>
       ${this.cleanliness()}
       <h2>Wer kommt zuerst dran?</h2>
@@ -251,6 +253,15 @@ export class Ui {
     const n = sim.transferBeds;
     return `<p><small>${n ? `Das Nachbarspital nimmt dieses Quartal noch ${n === 1 ? 'einen dringenden Fall' : `${n} dringende Fälle`}.`
       : '<b>Das Nachbarspital ist voll.</b> Wer dringend ist und zu lange wartet, stirbt.'}</small></p>`;
+  }
+
+  private visit(): string {
+    const { sim } = this.host;
+    if (!sim.minister && !sim.ministerIn) return '';
+    const status = !sim.minister ? `Das Ministerium ist unterwegs. Plan: ${MINISTER_PLANS[sim.ministerPlan].name}.`
+      : sim.minister.phase === 'arriving' ? 'Der Tross ist im Haus und winkt.'
+        : sim.speeching ? '<b>Es wird geredet.</b> Bis dahin wird niemand zur Behandlung aufgerufen.' : 'Der Tross zieht ab. Das Band bleibt als Sondermüll zurück.';
+    return `<h2>Hoher Besuch</h2><p><small>${status}</small></p>`;
   }
 
   private cleanliness(): string {
@@ -421,6 +432,16 @@ export class Ui {
           body += '<p><small>Eine Mehlspeise lässt vielleicht eine Beanstandung vergessen. Oder sie wird selbst eine.</small></p>';
           actions = `<button class="primary" data-do="cake">Golatsche anbieten (${euro(BALANCE.cakeCost)})</button>${actions}`;
         }
+      }
+    } else if (sel?.kind === 'visitor') {
+      const v = sim.minister?.crew.find(o => o.id === sel.id);
+      if (v) {
+        const [job, remark] = {
+          minister: ['Oberste Etage im Gesundheitsministerium', sim.speechLine() ?? 'Schön haben Sie es hier. Was ist das hier?'],
+          photographer: ['Pressestelle, Abteilung Schokoladenseite', 'Bitte alle gesund schauen. Ja, Sie mit dem Gips auch.'],
+          aide: ['Kabinett, zuständig für Zustimmung', 'Ich halte nur das Schild. Die Meinung kommt per Mail.'],
+        }[v.role];
+        body = `<h2>${v.name}</h2><p>${job}</p><blockquote>„${remark}“</blockquote>`;
       }
     } else if (sel?.kind === 'bin') {
       const b = sim.bins.find(x => x.id === sel.id);
@@ -603,7 +624,7 @@ export class Ui {
       ${bar('Kassa', kassa, 'kassa')}${bar('Privat', priv, 'private')}
       <h3>Geld</h3>
       <dl>${row('Von der Kassa', euro(r.fromKassa))}${row('Von Zusatzversicherungen', euro(r.fromInsurance))}${row('Aus Wahlarzthonoraren', euro(r.fromWahl))}
-        ${row('Personal und Betrieb', euro(-r.costs))}${r.fines ? row(r.fines > 0 ? 'Prüfbesuche und Mehlspeisen' : 'Prämie für brave Kliniken', euro(-r.fines)) : ''}${row('<b>Ergebnis ohne Umbauten</b>', `<b>${euro(profit)}</b>`)}
+        ${row('Personal und Betrieb', euro(-r.costs))}${r.fines ? row(r.fines > 0 ? 'Prüfbesuche, Mehlspeisen und Leihbetten' : 'Prämie für brave Kliniken', euro(-r.fines)) : ''}${row('<b>Ergebnis ohne Umbauten</b>', `<b>${euro(profit)}</b>`)}
         ${r.unpaid ? row('Wegen Limit nicht bezahlt', euro(r.unpaid)) : ''}${r.denied ? row('Ohne Bewilligung nicht bezahlt', euro(r.denied)) : ''}</dl>
       <h3>Menschen</h3>
       <dl>${row('Geheilt', String(r.cured))}${row('Vor Wut gegangen', String(r.angry))}${row('An der Preisliste gescheitert', String(r.priced))}${row('Als dringend verlegt', String(r.transferred))}${r.died ? row('Beim Warten verstorben', String(r.died)) : ''}${r.quit ? row('Personal, das gekündigt hat', String(r.quit)) : ''}${r.swept ? row('Müll vom Boden aufgelesen', `${r.swept} Stück`) : ''}</dl>
@@ -622,6 +643,22 @@ export class Ui {
         <dl><dt><b>Prämie</b></dt><dd><b>${euro(r.bonus)}</b></dd></dl>
         <p class="remark">Wir kommen wieder. Aus Neugier.</p>
         <button class="primary" data-do="dismiss">Unauffällig jubeln</button>`, true);
+  }
+  showMinister() {
+    const { sim } = this.host;
+    const plans = Object.keys(MINISTER_PLANS) as MinisterPlan[];
+    this.dialog(`<h2>Hoher Besuch</h2>
+      <p>Das Ministerium kommt zum Eröffnen, mit Band, Schere und Fotograf. Während der Rede steht der Betrieb still. Was soll auf dem Foto zu sehen sein?</p>
+      ${plans.map(p => `<button data-do="plan" data-arg="${p}" ${p === 'borrow' && sim.money < sim.balance.bedRental ? 'disabled' : ''}>${MINISTER_PLANS[p].name}${p === 'borrow' ? ` (${euro(sim.balance.bedRental)})` : ''}<small>${MINISTER_PLANS[p].note}</small></button>`).join('')}`, true);
+  }
+  showPhoto({ outcome, room }: PhotoResult) {
+    const { headline, text, reputation } = PHOTOS[outcome];
+    this.dialog(`<h3>Das Krankenblatt, Abendausgabe</h3>
+      <h2>${headline}</h2>
+      <p>${text.replace('{room}', room)}</p>
+      <dl><dt>Ruf</dt><dd>${reputation > 0 ? '+' : '−'}${Math.abs(reputation)}&nbsp;%</dd><dt>Zugesagte Förderung</dt><dd>demnächst</dd><dt><b>Überwiesene Förderung</b></dt><dd><b>${euro(0)}</b></dd></dl>
+      <p class="remark">Das Band wird für die nächste Eröffnung wieder zusammengeklebt.</p>
+      <button class="primary" data-do="dismiss">Ausschneiden und aufhängen</button>`, true);
   }
   showCrash() {
     this.pending = [];

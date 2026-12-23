@@ -16,6 +16,7 @@ describe('Spielstand', () => {
     let withInspector = 0;
     let withApproval = 0;
     let withChore = 0;
+    let withMinister = 0;
     for (const seed of [1, 2, 3]) {
       const original = furnishedClinic(seed);
       original.order = 'wallet';
@@ -25,6 +26,11 @@ describe('Spielstand', () => {
       for (let round = 0; round < 25; round++) {
         run(original, 173);
         withInspector += Number(!!original.inspector);
+        withMinister += Number(!!original.minister);
+        if (round === 3) {
+          original.ministerIn = 1;
+          original.planMinister((['real', 'hide', 'borrow'] as const)[seed - 1]);
+        }
         withApproval += original.pendingApprovals().length;
         withChore += [...original.staff.values()].filter(s => s.chore).length;
         const copy = deserialize(serialize(original));
@@ -42,6 +48,7 @@ describe('Spielstand', () => {
     expect(withInspector).toBeGreaterThan(0);
     expect(withApproval).toBeGreaterThan(0);
     expect(withChore).toBeGreaterThan(0);
+    expect(withMinister).toBeGreaterThan(0);
   });
 
   it('vergisst kein Feld der Simulation', () => {
@@ -130,6 +137,14 @@ describe('Spielstand', () => {
     delete d.sim.queues.teeth;
     for (const p of d.sim.patients) for (const k of ['teeth', 'sneezeIn', 'lostTeeth', 'search']) delete p[k];
     expect(JSON.parse(state(deserialize(JSON.stringify(d))))).toEqual(JSON.parse(state(old)));
+  });
+
+  it('lädt Spielstände aus der Zeit vor dem Ministerbesuch', () => {
+    const d = JSON.parse(serialize(furnishedClinic(1)));
+    d.sim.version = 8;
+    for (const k of ['minister', 'ministerIn', 'ministerPlan']) delete d.sim[k];
+    const sim = deserialize(JSON.stringify(d));
+    expect([sim.minister, sim.ministerIn, sim.ministerPlan]).toEqual([null, 0, 'real']);
   });
 
   it('entschärft HTML in fremden Dateien', () => {

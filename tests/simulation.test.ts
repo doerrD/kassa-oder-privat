@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCE, DENTURE_QUIPS, DISEASES, lisp, ROOMS } from '../src/sim/content';
+import { BALANCE, DENTURE_QUIPS, DISEASES, lisp, PHOTOS, ROOMS, type MinisterPlan } from '../src/sim/content';
 import { allReachable, EXIT, Grid, idx, SPAWN } from '../src/sim/grid';
 import { furnishedClinic, stressClinic } from '../src/sim/presets';
 import { Simulation, type QuarterReport } from '../src/sim/simulation';
@@ -411,7 +411,7 @@ describe('Betrieb', () => {
     sim.money = 500_000;
     sim.openClinic();
     const first: Record<string, number> = {};
-    while (sim.day < 16) {
+    while (sim.day < 20) {
       sim.tick();
       for (const p of sim.patients.values()) first[p.disease] ??= sim.day;
     }
@@ -574,6 +574,124 @@ describe('Betrieb', () => {
 
     it('macht Sprache ohne Zähne schwer verständlich', () => {
       expect(lisp('Schöne Zähne sind Luxus.')).toBe('Föne Fähne find Luxuf.');
+    });
+  });
+
+  describe('Ministerbesuch', () => {
+    const announced = (plan: MinisterPlan, seed = 1) => {
+      const sim = furnishedClinic(seed);
+      run(sim, 20);
+      sim.ministerIn = 1;
+      sim.planMinister(plan);
+      return sim;
+    };
+    const until = (sim: Simulation, done: () => unknown) => {
+      for (let i = 0; i < 1500 && !done(); i++) sim.tick();
+      expect(done()).toBeTruthy();
+    };
+    const photo = (sim: Simulation) => sim.events.flatMap(e => (e.type === 'photo' ? [e.result] : []))[0];
+
+    it('meldet sich jedes zweite Quartal an und geht auch wieder', () => {
+      const sim = furnishedClinic(1);
+      sim.openClinic();
+      while (sim.day < 21) { sim.tick(); sim.money = 50_000; }
+      expect(sim.events.filter(e => e.type === 'minister').length).toBe(2);
+      expect(sim.events.filter(e => e.type === 'photo').length).toBe(2);
+      expect(sim.minister).toBe(null);
+    });
+
+    it('hält während der Rede den Betrieb auf, danach geht es weiter', () => {
+      const sim = announced('real');
+      until(sim, () => sim.speeching);
+      const [p] = waiting(sim, { isPrivate: false, urgency: 1 });
+      run(sim, BALANCE.speechTime - 2);
+      expect(p.state).toBe('queue');
+      expect(sim.speechLine()).toBeTruthy();
+      run(sim, 3);
+      expect(p.state).not.toBe('queue');
+    });
+
+    it('zeigt ohne Plan die Wahrheit', () => {
+      const clean = announced('real');
+      const before = clean.reputation;
+      until(clean, () => photo(clean));
+      expect(photo(clean)).toEqual({ outcome: 'shiny', room: ROOMS.antenna.name });
+      expect(clean.reputation).toBe(before + PHOTOS.shiny.reputation);
+
+      const bad = announced('real');
+      for (const s of [...bad.staff.values()]) bad.fire(s.id);
+      bad.litter = [];
+      until(bad, () => bad.speeching);
+      for (let i = 0; i < 20; i++) bad['dropLitter'](idx(3, 15), 'cup');
+      const [p] = waiting(bad, { isPrivate: false, urgency: 3 });
+      p.waited = 61;
+      until(bad, () => photo(bad));
+      expect(photo(bad).outcome).toBe('disaster');
+    });
+
+    it('verrechnet geborgte Betten einmal und macht die Kassa neugierig', () => {
+      const sim = furnishedClinic(1);
+      sim.ministerIn = 1;
+      const { money, attention } = sim;
+      sim.planMinister('borrow');
+      sim.planMinister('borrow');
+      expect(sim.money).toBe(money - BALANCE.bedRental);
+      until(sim, () => sim.minister);
+      expect(sim.minister!.beds.length).toBe(2);
+      until(sim, () => photo(sim));
+      expect(photo(sim).outcome).toBe('staged');
+      expect(sim.attention).toBe(attention + BALANCE.attentionPerBeds);
+      expect(sim.ministerPlan).toBe('real');
+
+      const poor = furnishedClinic(1);
+      poor.ministerIn = 1;
+      poor.money = 100;
+      poor.planMinister('borrow');
+      expect(poor.ministerPlan).toBe('real');
+    });
+
+    it('versteckt Wartende im Eck und setzt sie danach wieder hin', () => {
+      const outcomes = new Set<string>();
+      for (let seed = 1; seed <= 12; seed++) {
+        const sim = announced('hide', seed);
+        const seats = sim['freeSeats'].length;
+        for (const s of [...sim.staff.values()]) sim.fire(s.id);
+        const [p] = waiting(sim, { isPrivate: false, urgency: 1 });
+        until(sim, () => sim.speeching);
+        expect(p.seat).toBe(-1);
+        expect(sim['freeSeats'].length).toBe(seats);
+        until(sim, () => photo(sim));
+        outcomes.add(photo(sim).outcome);
+        run(sim, 12);
+        expect(p.seat).toBeGreaterThanOrEqual(0);
+      }
+      expect([...outcomes].sort()).toEqual(['empty', 'exposed']);
+    });
+
+    it('macht aus einer Bananenschale die beste Schlagzeile', () => {
+      const sim = messy(1);
+      sim.ministerIn = 1;
+      for (let y = 14; y <= 17; y++) for (let x = 11; x <= 14; x++) for (let i = 0; i < 3; i++) sim['dropLitter'](idx(x, y), 'banana');
+      until(sim, () => photo(sim));
+      expect(photo(sim).outcome).toBe('slipped');
+    });
+
+    it('verträgt Umbauten mittendrin und kommt dem Prüfdienst nicht in die Quere', () => {
+      const sim = announced('borrow');
+      sim.openClinic();
+      sim.attention = 100;
+      let both = false;
+      let round = 0;
+      for (let i = 0; i < 2500; i++) {
+        sim.tick();
+        both ||= !!sim.minister && !!sim.inspector;
+        if (sim.minister && i % 30 === 0 && round < 4) sim.sell(sim.rooms[sim.rooms.length - 1 - (round++ % 2)].id);
+      }
+      expect(round).toBe(4);
+      expect(both).toBe(false);
+      expect(photo(sim)).toBeTruthy();
+      expect(sim.events.some(e => e.type === 'inspection')).toBe(true);
+      expect(sim.minister).toBe(null);
     });
   });
 

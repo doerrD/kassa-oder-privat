@@ -404,6 +404,39 @@ export const FINDINGS: Record<Finding, string> = {
   death: 'Jemand ist beim Warten verstorben. Beanstandet wird, dass die Wartenummer nicht zurückgegeben wurde.',
 };
 
+// ---------- Ministerbesuch ----------
+export type MinisterPlan = 'real' | 'hide' | 'borrow';
+export const MINISTER_PLANS: Record<MinisterPlan, { name: string; note: string }> = {
+  real: { name: 'Alles zeigen, wie es ist', note: 'Mutig. Das Foto zeigt Müll, Stehende und schlafendes Personal, falls vorhanden.' },
+  hide: { name: 'Wartende verstecken', note: 'Alle Wartenden stellen sich hinten ins Eck. Das kostet Geduld und fliegt manchmal auf.' },
+  borrow: { name: 'Betten ausborgen', note: 'Zwei fabrikneue Betten fürs Foto. Sieht immer gut aus, macht aber die Kassa neugierig.' },
+};
+/** Festrede, ein Satz nach dem anderen */
+export const MINISTER_SPEECH = [
+  'Wir haben kein Problem, wir haben Potenzial.',
+  'Die Wartezeit wird halbiert. Bis 2040.',
+  'Niemand wartet. Man verweilt.',
+  'Es gibt genug Ärzte. Nur nicht hier.',
+  'Dafür bilden wir eine Arbeitsgruppe.',
+  'Zuständig sind die Länder.',
+  'Die Länder sagen, der Bund.',
+  'Das sparen wir in der Verwaltung ein.',
+  'Eine Milliarde für die Patienten! Gefühlt.',
+  'Geld ist da. Es ist nur woanders.',
+];
+export type PhotoOutcome = 'shiny' | 'meh' | 'disaster' | 'empty' | 'exposed' | 'staged' | 'slipped';
+/** {room}: was feierlich eröffnet wurde, obwohl es längst in Betrieb ist */
+export const PHOTOS: Record<PhotoOutcome, { headline: string; text: string; reputation: number }> = {
+  shiny: { headline: 'Es geht ja doch!', text: 'Feierliche Eröffnung von „{room}“. Dass der Raum längst in Betrieb ist, wurde als Zeichen großer Effizienz gewertet.', reputation: 6 },
+  meh: { headline: 'Band durchgeschnitten', text: 'Eröffnet wurde „{room}“. Im Hintergrund ist etwas zu sehen, das die Pressestelle als „Leben“ bezeichnet.', reputation: 1 },
+  disaster: { headline: '„Das gehört so“', text: 'Das Foto vor „{room}“ zeigt mehr, als es sollte. Das Ministerium spricht von einem ungünstigen Blickwinkel auf das Gesundheitssystem.', reputation: -4 },
+  empty: { headline: 'Null Wartende!', text: 'Vor „{room}“ war weit und breit niemand krank. Das Ministerium erklärt die Wartezeiten für abgeschafft.', reputation: 5 },
+  exposed: { headline: 'Wartende hinter Topfpflanze entdeckt', text: 'Bei der Eröffnung von „{room}“ hustete die Zimmerpflanze. Zwölf Mal. In verschiedenen Tonlagen.', reputation: -6 },
+  staged: { headline: 'Neue Betten für alle!', text: 'Vor „{room}“ glänzen zwei fabrikneue Betten. Um 17 Uhr glänzen sie im nächsten Spital.', reputation: 7 },
+  slipped: { headline: 'Ministerium stürzt über Banane', text: 'Auf dem Weg zu „{room}“ ging es überraschend abwärts. Das Video wurde öfter gesehen als alle Reformen zusammen. Die Klinik gilt nun als bürgernah.', reputation: 4 },
+};
+export const HIDING_THOUGHT = 'Ich stehe hinten im Eck und bin eine Topfpflanze. Für die Gesundheitsreform.';
+
 export const BALANCE = {
   /** Bearbeitungszeit eines Antrags in Sekunden */
   approvalMin: 15,
@@ -481,6 +514,16 @@ export const BALANCE = {
   sneezeChance: 0.6,
   toothSearch: 5,
   toothReputation: 1,
+  /** Ministerbesuch: an welchem Tag jedes zweiten Quartals, Vorwarnung und Dauer der Festrede in Sekunden */
+  ministerEvery: 10,
+  ministerDay: 8,
+  ministerNotice: 25,
+  speechTime: 14,
+  speechLine: 3.5,
+  bedRental: 2500,
+  attentionPerBeds: 25,
+  hidePatience: 10,
+  hideExposed: 0.3,
   /** Müll: Wartesekunden, bis jemand etwas loswerden will */
   trashMin: 14,
   trashMax: 42,

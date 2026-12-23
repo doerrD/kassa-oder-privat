@@ -1,13 +1,13 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { DISEASE_IDS, DISEASES, EGO_COMPLIMENTS, EGO_DONE, EGO_POP, EGO_PUMP, EGO_PUMPS, EGO_REMARKS, URGENCY, type LitterKind, type RoomType, type Urgency } from '../sim/content';
 import { BUILD_H, DIRS, H, W, type Door, type Rect } from '../sim/grid';
-import { TICK, ticketOf, type Agent, type Patient, type Room, type Staff, type SimEvent, type Simulation } from '../sim/simulation';
+import { TICK, ticketOf, type Agent, type Minister, type Patient, type Room, type Staff, type SimEvent, type Simulation } from '../sim/simulation';
 import { CELL_H, FOOT_Y, NECK_UP, NECK_Y, PeopleAtlas, type Face, type Pose } from './people';
 import { HALF_H, HALF_W, INK, isoX, isoY, noise, quad } from './iso';
-import { drawBin, drawDenture, drawGhost, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
+import { drawBed, drawBin, drawDenture, drawGhost, drawRibbon, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
 import { drawFixtures, drawGround, drawRooms } from './scenery';
 
-export type Selection = { kind: 'patient' | 'staff' | 'room' | 'inspector' | 'bin'; id: number } | null;
+export type Selection = { kind: 'patient' | 'staff' | 'room' | 'inspector' | 'visitor' | 'bin'; id: number } | null;
 export interface Preview { rect: Rect; ok: boolean; doors: Door[] | null; hoverDoor: Door | null }
 
 interface View {
@@ -84,6 +84,9 @@ export class Renderer {
   private litter = new Map<number, Dropped>();
   private bins = new Map<number, Sprite>();
   private signs: Sprite[] = [];
+  /** Band und Betten für den Festakt */
+  private stage: Graphics[] = [];
+  private stageKey = '';
   private flying: Flying[] = [];
   /** Zähne, die gerade erst ausgeniest wurden und noch fliegen */
   private sneezed = new Set<number>();
@@ -191,7 +194,7 @@ export class Renderer {
     const wy = (sy - this.world.y) / this.world.scale.y;
     let best: Selection = null;
     let depth = -Infinity;
-    const test = (kind: 'patient' | 'staff' | 'inspector', id: number) => {
+    const test = (kind: 'patient' | 'staff' | 'inspector' | 'visitor', id: number) => {
       const v = this.views.get(id);
       if (!v) return;
       const b = v.body;
@@ -204,6 +207,7 @@ export class Renderer {
     for (const p of sim.patients.values()) test('patient', p.id);
     for (const s of sim.staff.values()) test('staff', s.id);
     if (sim.inspector) test('inspector', sim.inspector.id);
+    for (const v of sim.minister?.crew ?? []) test('visitor', v.id);
     if (best) return best;
     const t = this.toTile(sx, sy);
     const [x, y] = [Math.round(t.x), Math.round(t.y)];
@@ -227,6 +231,7 @@ export class Renderer {
     for (const s of this.bins.values()) s.destroy();
     this.bins.clear();
     this.sneezed.clear();
+    this.setStage(null);
     for (const f of this.flying) f.sprite.destroy();
     this.flying = [];
   }
@@ -273,8 +278,10 @@ export class Renderer {
     for (const s of sim.staff.values()) this.drawStaff(s, alpha, dt, moving);
     const boss = sim.inspector;
     if (boss) this.place(boss, 'inspector-0', 'stand', alpha, dt, moving, false);
+    this.drawMinister(sim, alpha, dt, moving);
+    const crew = sim.minister?.crew ?? [];
     for (const [id, v] of this.views) {
-      if (id !== boss?.id && !sim.patients.has(id) && !sim.staff.has(id)) {
+      if (id !== boss?.id && !sim.patients.has(id) && !sim.staff.has(id) && !crew.some(c => c.id === id)) {
         this.dropView(v);
         this.views.delete(id);
       }
@@ -408,6 +415,53 @@ export class Renderer {
       c.sprite.position.set(isoX(x, y), isoY(x, y) + Math.sin(this.time * 13 + c.offset) * 0.5);
       c.sprite.zIndex = x + y;
     }
+  }
+
+  // ---------- Ministerbesuch ----------
+  private setStage(m: Minister | null) {
+    const key = m ? [m.phase === 'leaving', m.spot, ...m.beds].join() : '';
+    if (key === this.stageKey) return;
+    this.stageKey = key;
+    for (const g of this.stage) g.destroy();
+    this.stage = [];
+    if (!m) return;
+    const put = (tile: number, front: number, draw: (g: Graphics) => void) => {
+      const g = new Graphics();
+      draw(g);
+      const [x, y] = [tile % W, (tile / W) | 0];
+      g.position.set(isoX(x, y), isoY(x, y));
+      g.zIndex = x + y + front;
+      this.objects.addChild(g);
+      this.stage.push(g);
+    };
+    put(m.spot, 0.42, g => drawRibbon(g, m.phase === 'leaving'));
+    for (const t of m.beds) put(t, 0, drawBed);
+  }
+
+  private drawMinister(sim: Simulation, alpha: number, dt: number, moving: boolean) {
+    const m = sim.minister;
+    this.setStage(m);
+    if (!m) return;
+    for (const v of m.crew) this.place(v, `visitor-${v.role}`, 'stand', alpha, dt, moving, false);
+    const [boss, camera] = m.crew.map(v => this.views.get(v.id)!);
+    // Blitzlicht, im Zweifel öfter als nötig
+    const k = (this.time % 1.7) / 0.16;
+    if (m.phase === 'speech' && k < 1) {
+      const [x, y] = [camera.body.x + camera.flip * 6, camera.body.y - 26];
+      const star = Array.from({ length: 16 }, (_, i) => {
+        const a = (i / 16) * Math.PI * 2;
+        const r = (i % 2 ? 9 : 24) * (0.6 + k * 0.6);
+        return [x + Math.cos(a) * r, y + Math.sin(a) * r];
+      }).flat();
+      this.bars.poly(star).fill({ color: 0xffffff, alpha: 1 - k * 0.5 });
+    }
+    const words = sim.speechLine();
+    if (words && !boss.quip) {
+      boss.quip = new Text({ text: '', resolution: 4, anchor: 0.5, style: { fontFamily: 'Barlow Condensed', fontWeight: '600', fontSize: 15, fill: INK } });
+      this.overlay.addChild(boss.quip);
+    }
+    if (boss.quip) boss.quip.visible = !!words;
+    if (words) this.drawQuip(boss.quip!, words, boss.body.x - 14, boss.body.y - 32, null);
   }
 
   // ---------- Leben in den Räumen ----------

@@ -1,7 +1,7 @@
 import {
-  BALANCE, BREAK_RULES, DEATH_ANNOUNCEMENTS, DEATH_QUIPS, DEATH_QUIPS_PRIVATE, DENTURE_QUIPS, EGO_STEPS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS,
+  BALANCE, BREAK_RULES, DEATH_ANNOUNCEMENTS, DEATH_QUIPS, DEATH_QUIPS_PRIVATE, DENTURE_QUIPS, EGO_STEPS, HIDING_THOUGHT, MINISTER_PLANS, MINISTER_SPEECH, PHOTOS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS,
   JANITOR_GRUMBLES, JANITOR_RESTS, JANITOR_WET, LAST_NAMES, LITTER_KINDS, ROLES, ROOMS, TRAITS,
-  type ApprovalRule, type BreakRule, type DiseaseId, type Finding, type LitterKind, type QueueOrder, type Role, type RoomMode, type RoomType, type Urgency,
+  type ApprovalRule, type BreakRule, type DiseaseId, type Finding, type LitterKind, type MinisterPlan, type PhotoOutcome, type QueueOrder, type Role, type RoomMode, type RoomType, type Urgency,
 } from './content';
 import { balanceOf, CLINICS, type ClinicDef, type ClinicId, type GoalKind } from './campaign';
 import {
@@ -127,6 +127,24 @@ export interface Inspector extends Agent {
   cake: 'none' | 'accepted' | 'refused';
   leaving: boolean;
 }
+export const CREW = ['minister', 'photographer', 'aide'] as const;
+export interface Visitor extends Agent { kind: 'visitor'; role: (typeof CREW)[number] }
+export interface Minister {
+  phase: 'arriving' | 'speech' | 'leaving';
+  /** in der Reihenfolge von CREW */
+  crew: Visitor[];
+  /** Raum, der feierlich eröffnet wird (ID, 0 = das Haus an sich) */
+  room: number;
+  /** wo das Band hängt und wo die geborgten Betten stehen */
+  spot: number;
+  beds: number[];
+  timer: number;
+  /** Einstieg in die Rede */
+  speech: number;
+  slipped: boolean;
+}
+export interface PhotoResult { outcome: PhotoOutcome; room: string }
+
 export interface InspectionResult {
   findings: Finding[];
   fine: number;
@@ -168,7 +186,7 @@ const newQuarter = (number: number): QuarterReport => ({
 });
 
 /** Anlässe für Geräusche; was davon wie klingt, entscheidet src/audio */
-export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop' | 'slip' | 'sweep' | 'grumble' | 'ghost' | 'drill' | 'sneeze' | 'chatter';
+export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop' | 'slip' | 'sweep' | 'grumble' | 'ghost' | 'drill' | 'sneeze' | 'chatter' | 'fanfare' | 'camera';
 
 export type SimEvent =
   | { type: 'cue'; cue: SimCue }
@@ -180,18 +198,21 @@ export type SimEvent =
   /** Zähne fliegen aus dem Mund an ihren Platz am Boden */
   | { type: 'sneeze'; x: number; y: number; litter: number }
   | { type: 'inspection'; result: InspectionResult }
+  /** Besuch angekündigt: Zeit, sich einen Plan zurechtzulegen */
+  | { type: 'minister' }
+  | { type: 'photo'; result: PhotoResult }
   | { type: 'won' }
   | { type: 'bankrupt' };
 
 export type BuildResult = { ok: true } | { ok: false; reason: string };
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 /** Felder, die unverändert in den Spielstand wandern. Neue Zustände hier ergänzen. */
 const PLAIN_FIELDS = [
   'money', 'reputation', 'day', 'dayTime', 'open', 'over', 'won', 'cured', 'lost', 'order', 'quarter',
   'approvalRule', 'breakRule', 'attention', 'visitIn', 'candidates', 'queues', 'nextId', 'seed', 'spawnIn', 'assignIn',
   'announceIn', 'clock', 'freeSeats', 'skips', 'riskCases', 'deathCases', 'clinic', 'curedKassa', 'cleanVisits',
-  'litter', 'bins', 'wet',
+  'litter', 'bins', 'wet', 'ministerIn', 'ministerPlan',
 ] as const;
 
 /** Hebt ältere Spielstände auf das aktuelle Format */
@@ -234,6 +255,10 @@ function migrate(d: Record<string, any>) {
     d.queues.teeth = [];
     for (const p of d.patients) Object.assign(p, freshTeeth());
   }
+  if (d.version === 8) {
+    d.version = 9;
+    Object.assign(d, { ministerIn: 0, ministerPlan: 'real', minister: null });
+  }
 }
 const freshTeeth = () => ({ teeth: 'none' as const, sneezeIn: 0, lostTeeth: 0, search: 0 });
 const freshStaff = () => ({ energy: 100, strain: 0, breakSeat: -1, sendBreak: false, quitting: false, chore: 0, work: 0, lean: 0, thought: '' });
@@ -261,6 +286,10 @@ export class Simulation {
   /** Sekunden bis zum angekündigten Besuch, 0 = keiner angekündigt */
   visitIn = 0;
   inspector: Inspector | null = null;
+  /** Sekunden bis zum angekündigten Ministerbesuch, 0 = keiner angekündigt */
+  ministerIn = 0;
+  ministerPlan: MinisterPlan = 'real';
+  minister: Minister | null = null;
   rooms: Room[] = [];
   patients = new Map<number, Patient>();
   staff = new Map<number, Staff>();
@@ -321,6 +350,7 @@ export class Simulation {
       patients: [...this.patients.values()],
       staff: [...this.staff.values()],
       warned: [...this.warned],
+      minister: this.minister,
       inspector: this.inspector && { ...this.inspector, findings: [...this.inspector.findings] },
     };
   }
@@ -376,6 +406,15 @@ export class Simulation {
       check(Array.isArray(sim.queues[type]) && sim.queues[type].every(id => sim.patients.has(id)), 'Warteschlange');
     }
     sim.warned = new Map(d.warned);
+    check(Object.hasOwn(MINISTER_PLANS, d.ministerPlan), 'Ministerplan');
+    if (d.minister) {
+      const m = d.minister as Minister;
+      check(['arriving', 'speech', 'leaving'].includes(m.phase) && [m.timer, m.room, m.speech].every(Number.isFinite), 'Ministerbesuch');
+      check(Array.isArray(m.crew) && m.crew.length === CREW.length && m.crew.every((v, n) => v.role === CREW[n]), 'Tross');
+      check(inside(m.spot) && Array.isArray(m.beds) && m.beds.every(inside), 'Festplatz');
+      for (const v of m.crew) agent(v, 1);
+      sim.minister = m;
+    }
     if (d.inspector) {
       agent(d.inspector, 1);
       sim.inspector = { ...d.inspector, findings: new Set(d.inspector.findings) };
@@ -538,6 +577,10 @@ export class Simulation {
     if (this.inspector) {
       rescue(this.inspector);
       if (!this.inspector.leaving) this.inspector.target = -1;
+    }
+    if (this.minister) {
+      this.minister.crew.forEach(rescue);
+      if (this.minister.phase !== 'leaving') this.placeCrew(this.minister);
     }
     this.freeSeats = [...seats];
     this.assignIn = 0;
@@ -741,6 +784,7 @@ export class Simulation {
     for (const room of this.rooms) if (ROOMS[room.type].role) this.updateRoom(room, dt);
     this.updateFloor(dt);
     this.updateInspection(dt);
+    this.updateMinister(dt);
     this.checkGoals();
   }
 
@@ -802,7 +846,7 @@ export class Simulation {
   }
 
   /** Neues Feld betreten: Bananenschale oder frisch gewischt? */
-  private stepOn(a: Patient | Staff | Inspector) {
+  private stepOn(a: Patient | Staff | Inspector | Visitor) {
     if (a.kind === 'staff' && a.role === 'janitor') return;
     const peel = this.litter.findIndex(l => l.tile === a.tile && l.kind === 'banana');
     if (peel >= 0 && this.rnd() < this.balance.slipChance) {
@@ -813,6 +857,7 @@ export class Simulation {
         if (a.state !== 'leaving') a.patience -= this.balance.slipPatience;
         a.thought = 'Ich bin im Spital auf einer Bananenschale ausgerutscht. Wenigstens war der Weg kurz.';
       } else if (a.kind === 'inspector') a.findings.add('dirty');
+      else if (a.kind === 'visitor' && a.role === 'minister' && this.minister?.phase === 'arriving') this.minister.slipped = true;
       return;
     }
     if (!this.wet.some(w => w.tile === a.tile)) return;
@@ -983,6 +1028,8 @@ export class Simulation {
     const i = this.inspector;
     if (!i) {
       if (this.visitIn > 0) {
+        // zwei hohe Besuche auf einmal hält kein Empfang aus
+        if (this.minister) return;
         if ((this.visitIn -= dt) <= 0) this.startInspection();
       } else if ((this.attention += dt * this.balance.attentionPerSecond) >= 100) {
         this.visitIn = this.balance.visitNotice;
@@ -1076,6 +1123,107 @@ export class Simulation {
     }
   }
 
+  // ---------- Ministerbesuch ----------
+  /** Legt fest, was auf dem Foto zu sehen sein soll. Nur bis zur Ankunft. */
+  planMinister(plan: MinisterPlan) {
+    if (this.ministerIn <= 0 || this.ministerPlan === 'borrow' || (plan === 'borrow' && this.money < this.balance.bedRental)) return;
+    this.ministerPlan = plan;
+    if (plan !== 'borrow') return;
+    this.money -= this.balance.bedRental;
+    this.quarter.fines += this.balance.bedRental;
+  }
+
+  /** Während der Festrede wird niemand aufgerufen */
+  get speeching(): boolean {
+    return this.minister?.phase === 'speech';
+  }
+  private get hiding(): boolean {
+    return this.ministerPlan === 'hide' && !!this.minister && this.minister.phase !== 'leaving';
+  }
+  /** Satz, der gerade gesagt wird */
+  speechLine(): string | null {
+    const m = this.minister;
+    if (m?.phase !== 'speech') return null;
+    return MINISTER_SPEECH[(m.speech + Math.floor((this.balance.speechTime - m.timer) / this.balance.speechLine)) % MINISTER_SPEECH.length];
+  }
+
+  private updateMinister(dt: number) {
+    const m = this.minister;
+    if (!m) {
+      if (this.ministerIn <= 0 || this.inspector || this.visitIn > 0) return;
+      if ((this.ministerIn = Math.max(0, this.ministerIn - dt)) === 0) this.startMinister();
+      return;
+    }
+    let arrived = true;
+    for (const v of m.crew) if (!this.walk(v, dt * 0.9)) arrived = false;
+    if (m.phase === 'speech') {
+      if ((m.timer -= dt) <= 0) this.takePhoto(m);
+    } else if (!arrived) return;
+    else if (m.phase === 'arriving') {
+      m.phase = 'speech';
+      m.timer = this.balance.speechTime;
+      this.announce('Festakt im Gang. Bitte werden Sie erst nach der Rede behandelt. Sie dauert so lange wie das Vertrauen in sie.');
+    } else this.minister = null;
+  }
+
+  private startMinister() {
+    // eröffnet wird, was zuletzt gebaut wurde und schon läuft
+    const room = this.rooms.filter(r => !ROOMS[r.type].open && ROOMS[r.type].role).at(-1);
+    const m: Minister = {
+      phase: 'arriving', room: room?.id ?? 0, spot: SPAWN, beds: [], timer: 0, speech: (this.rnd() * MINISTER_SPEECH.length) | 0, slipped: false,
+      crew: CREW.map(role => ({ ...this.agent(this.nextId++, this.randomName(), 0), kind: 'visitor', role })),
+    };
+    this.placeCrew(m);
+    this.minister = m;
+    this.events.push({ type: 'cue', cue: 'fanfare' });
+    if (this.ministerPlan !== 'hide') return;
+    for (const p of this.patients.values()) {
+      if (p.state !== 'queue' || p.need === 'reception') continue;
+      p.patience -= this.balance.hidePatience;
+      p.thought = HIDING_THOUGHT;
+    }
+  }
+
+  /** Stellt den Tross vor den Raum und merkt sich Platz für Band und Betten */
+  private placeCrew(m: Minister) {
+    const room = this.rooms.find(r => r.id === m.room);
+    const near = this.grid.corridorBy(room ? room.layout.patientSpot : SPAWN);
+    const spot = near[0];
+    const f = this.grid.field(spot);
+    const at = (d: number) => near.filter(t => f[t] === d);
+    const aide = at(1)[0] ?? spot;
+    const camera = at(2).at(-1) ?? aide;
+    m.spot = spot;
+    m.beds = this.ministerPlan === 'borrow' ? [...at(2), ...at(3)].filter(t => t !== camera).slice(0, 2) : [];
+    [spot, camera, aide].forEach((t, n) => { m.crew[n].target = t; });
+  }
+
+  private judgePhoto(m: Minister): PhotoOutcome {
+    if (m.slipped) return 'slipped';
+    if (this.ministerPlan === 'borrow') return 'staged';
+    if (this.ministerPlan === 'hide') return this.rnd() < this.balance.hideExposed ? 'exposed' : 'empty';
+    const waiting = [...this.patients.values()].filter(p => p.state === 'queue' && p.need !== 'reception');
+    const flaws = [
+      waiting.filter(p => p.seat < 0).length >= 3,
+      waiting.some(p => p.urgency === 3 && p.waited > 60),
+      this.litter.length >= this.balance.litterFinding,
+      [...this.staff.values()].some(s => s.room && s.energy < this.balance.exhaustedBelow),
+    ].filter(Boolean).length;
+    return flaws > 1 ? 'disaster' : flaws ? 'meh' : 'shiny';
+  }
+
+  private takePhoto(m: Minister) {
+    const outcome = this.judgePhoto(m);
+    const room = this.rooms.find(r => r.id === m.room);
+    this.changeReputation(PHOTOS[outcome].reputation);
+    if (this.ministerPlan === 'borrow') this.attention += this.balance.attentionPerBeds;
+    m.phase = 'leaving';
+    m.timer = 0;
+    for (const v of m.crew) v.target = EXIT;
+    this.ministerPlan = 'real';
+    this.events.push({ type: 'cue', cue: 'camera' }, { type: 'photo', result: { outcome, room: room ? ROOMS[room.type].name : 'Eingang' } });
+  }
+
   private advanceDay(dt: number) {
     if (this.stressTarget) {
       while (this.patients.size < this.stressTarget) this.spawnPatient();
@@ -1102,6 +1250,11 @@ export class Simulation {
         }
       }
       if ((this.day - 1) % (this.setting.shortage?.days ?? 1) === 0) this.refreshCandidates();
+      if (!this.stressTarget && this.day % this.balance.ministerEvery === this.balance.ministerDay) {
+        this.ministerIn = this.balance.ministerNotice;
+        this.announce('Hoher Besuch: Das Ministerium kommt zum Eröffnen. Was eröffnet wird, findet sich vor Ort.');
+        this.events.push({ type: 'minister' });
+      }
       const next = DISEASE_IDS.find(id => this.diseaseDay(id) === this.day + 1);
       const news = next && DISEASES[next].news;
       if (news && !this.stressTarget) {
@@ -1236,7 +1389,12 @@ export class Simulation {
     }
     if (p.state === 'queue') {
       if (p.need !== 'reception') {
-        if (p.seat < 0 && this.freeSeats.length) {
+        if (this.hiding) {
+          // möglichst weit weg von der Kamera
+          const far = this.grid.corridorBy(this.minister!.spot);
+          this.releaseSeat(p);
+          p.target = far[Math.max(0, far.length - 1 - (p.id % 8))];
+        } else if (p.seat < 0 && this.freeSeats.length) {
           const n = (this.rnd() * this.freeSeats.length) | 0;
           p.seat = this.freeSeats[n];
           this.freeSeats[n] = this.freeSeats[this.freeSeats.length - 1];
@@ -1333,7 +1491,7 @@ export class Simulation {
   }
 
   /** Bewegt die Figur Richtung Ziel; true, sobald sie dort steht */
-  private walk(a: Patient | Staff | Inspector, dt: number): boolean {
+  private walk(a: Patient | Staff | Inspector | Visitor, dt: number): boolean {
     a.px = a.x;
     a.py = a.y;
     if (a.slip > 0) {
@@ -1453,7 +1611,7 @@ export class Simulation {
     const s = this.staff.get(room.staff);
     if (!s) return;
     if (!room.patient) {
-      if (this.offDuty(room, s)) return;
+      if (this.offDuty(room, s) || (this.speeching && room.type !== 'reception')) return;
       this.callNext(room);
     }
     const p = this.patients.get(room.patient);

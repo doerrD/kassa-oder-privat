@@ -89,6 +89,40 @@ export function drawBin(g: Graphics, level: number) {
   }
 }
 
+/** Absperrband zum Durchschneiden, um die Feldmitte gezeichnet */
+export function drawRibbon(g: Graphics, cut: boolean) {
+  const [ax, ay, bx, by] = [isoX(-0.85, 0.42), isoY(-0.85, 0.42), isoX(0.85, 0.42), isoY(0.85, 0.42)];
+  for (const [x, y] of [[ax, ay], [bx, by]]) {
+    g.ellipse(x, y, 7, 3).fill(0x5c5850);
+    g.rect(x - 1.6, y - 25, 3.2, 25).fill(0xd8a23a).stroke({ width: 0.9, color: INK });
+    g.circle(x, y - 26, 3).fill(0xf2c230).stroke({ width: 0.9, color: INK });
+  }
+  const [mx, my] = [(ax + bx) / 2, (ay + by) / 2 - 15];
+  for (const [width, color] of [[7, INK], [5, 0xc8452f]]) {
+    if (cut) g.moveTo(ax, ay - 21).quadraticCurveTo(ax + 7, ay - 14, ax + 5, ay - 1).moveTo(bx, by - 21).quadraticCurveTo(bx - 7, by - 14, bx - 5, by - 1);
+    else g.moveTo(ax, ay - 21).quadraticCurveTo(mx, my + 3, bx, by - 21);
+    g.stroke({ width, color, cap: 'round' });
+  }
+  if (cut) return;
+  for (const s of [-1, 1]) g.poly([mx, my - 2, mx + s * 11, my - 9, mx + s * 11, my + 4]).fill(0xe0604a).stroke({ width: 1, color: INK, join: 'round' });
+  g.circle(mx, my - 2, 3).fill(0xc8452f).stroke({ width: 1, color: INK });
+}
+
+/** Geborgtes Bett, noch mit Masche und Preisschild */
+export function drawBed(g: Graphics) {
+  g.ellipse(4, 3, 34, 14).fill({ color: INK, alpha: 0.13 });
+  for (const [x, y] of [[-0.42, 0.24], [0.36, 0.24], [0.36, -0.28]]) box(g, x, y, 0.06, 0.06, 9, 0x5c5850);
+  box(g, -0.46, -0.3, 0.92, 0.6, 4, 0xb8c4c6, 9);
+  box(g, -0.44, -0.28, 0.88, 0.56, 6, 0xfffaf0, 13);
+  box(g, -0.12, -0.29, 0.57, 0.58, 2, 0x7fb4c4, 18);
+  box(g, -0.4, -0.2, 0.22, 0.4, 3, 0xffffff, 19);
+  box(g, -0.5, -0.3, 0.05, 0.6, 24, 0x9aa8aa, 9);
+  const [x, y] = [isoX(0.2, 0.3), isoY(0.2, 0.3) - 15];
+  g.moveTo(x, y - 4).lineTo(x + 3, y + 2).stroke({ width: 1, color: INK });
+  g.roundRect(x - 5, y + 2, 17, 9, 1.5).fill(0xf6e27a).stroke({ width: 1, color: INK });
+  for (const k of [0, 1, 2]) g.rect(x - 2 + k * 4, y + 5, 2.6, 3).fill(0xa8432c);
+}
+
 /** Gelber Aufsteller „Achtung, nass“ */
 export function drawWetSign(g: Graphics) {
   g.ellipse(2, 0, 10, 4).fill({ color: INK, alpha: 0.16 });

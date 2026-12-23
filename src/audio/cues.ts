@@ -3,7 +3,7 @@
 export const CUES = [
   'gong', 'cash', 'cashBig', 'handshake', 'fax', 'stamp', 'reject', 'angry', 'oops',
   'build', 'demolish', 'hire', 'slam', 'inspect', 'paper', 'won', 'bankrupt', 'hum', 'pop', 'pump', 'plop',
-  'slip', 'sweep', 'grumble', 'toss', 'ghost', 'drill', 'sneeze', 'chatter',
+  'slip', 'sweep', 'grumble', 'toss', 'ghost', 'drill', 'sneeze', 'chatter', 'fanfare', 'camera',
 ] as const;
 export type Cue = (typeof CUES)[number];
 
@@ -220,6 +220,19 @@ const PLAYERS: Record<Cue, Player> = {
       tone(c, o, { t: t + at, dur: 0.045, freq: i % 2 ? 1150 : 920, to: 700, gain: 0.16, type: 'triangle', attack: 0.002 });
       hiss(c, o, { t: t + at, dur: 0.025, gain: 0.14, freq: 3300, attack: 0.002 });
     });
+  },
+  // Blasmusik, ein Ton sitzt nicht ganz
+  fanfare(c, o, t) {
+    for (const [at, dur, freq] of [[0, 0.16, 392], [0.18, 0.16, 392], [0.36, 0.16, 392], [0.54, 0.4, 523], [0.98, 0.22, 466], [1.22, 0.9, 672]]) {
+      tone(c, o, { t: t + at, dur, freq, gain: 0.07, type: 'sawtooth', attack: 0.03 });
+      tone(c, o, { t: t + at, dur, freq: freq / 2, gain: 0.08, type: 'triangle', attack: 0.03 });
+    }
+  },
+  // Schere, Auslöser, Blitz
+  camera(c, o, t) {
+    hiss(c, o, { t, dur: 0.12, gain: 0.25, freq: 3200, to: 6400, q: 2, attack: 0.03 });
+    for (const at of [0.3, 0.38]) hiss(c, o, { t: t + at, dur: 0.035, gain: 0.45, freq: 2400, q: 1.5 });
+    tone(c, o, { t: t + 0.42, dur: 0.6, freq: 3800, to: 7600, gain: 0.025, attack: 0.05 });
   },
   // dumpfer Plumps, dann geht es auf der Harfe nach oben
   ghost(c, o, t) {
