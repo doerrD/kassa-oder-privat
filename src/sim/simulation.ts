@@ -212,14 +212,14 @@ export type SimEvent =
 
 export type BuildResult = { ok: true } | { ok: false; reason: string };
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 /** Felder, die unverändert in den Spielstand wandern. Neue Zustände hier ergänzen. */
 const PLAIN_FIELDS = [
   'money', 'reputation', 'day', 'dayTime', 'open', 'over', 'won', 'cured', 'lost', 'order', 'quarter',
   'approvalRule', 'breakRule', 'attention', 'visitIn', 'candidates', 'queues', 'nextId', 'seed', 'spawnIn', 'assignIn',
   'announceIn', 'clock', 'freeSeats', 'skips', 'riskCases', 'deathCases', 'clinic', 'curedKassa', 'cleanVisits',
   'litter', 'bins', 'wet', 'ministerIn', 'ministerPlan',
-  'reform', 'pastReform', 'ballot',
+  'reform', 'pastReform', 'ballot', 'reforms',
 ] as const;
 
 /** Hebt ältere Spielstände auf das aktuelle Format */
@@ -271,6 +271,10 @@ function migrate(d: Record<string, any>) {
     Object.assign(d, { reform: 'none', pastReform: 'none', ballot: [] });
     Object.assign(d.quarter, { reform: 'none', reformMoney: 0 });
   }
+  if (d.version === 10) {
+    d.version = 11;
+    d.reforms = 0;
+  }
 }
 const freshTeeth = () => ({ teeth: 'none' as const, sneezeIn: 0, lostTeeth: 0, search: 0 });
 const freshStaff = () => ({ energy: 100, strain: 0, breakSeat: -1, sendBreak: false, quitting: false, chore: 0, work: 0, lean: 0, thought: '' });
@@ -306,6 +310,8 @@ export class Simulation {
   reform: Law = 'none';
   pastReform: Law = 'none';
   ballot: ReformId[] = [];
+  /** überstandene Reformen */
+  reforms = 0;
   rooms: Room[] = [];
   patients = new Map<number, Patient>();
   staff = new Map<number, Staff>();
@@ -690,6 +696,7 @@ export class Simulation {
     if (this.open || this.missingToOpen().length) return;
     this.open = true;
     this.announce('Die Klinik ist eröffnet. Bitte bilden Sie eine unordentliche Schlange.');
+    if (this.setting.ministry) this.callElection();
   }
 
   announce(text: string) {
@@ -1144,6 +1151,7 @@ export class Simulation {
   // ---------- Reformen ----------
   /** Das alte Versprechen läuft aus, zwei neue stehen zur Wahl */
   private callElection() {
+    if (this.reform !== 'none') this.reforms++;
     this.pastReform = this.reform;
     this.reform = 'none';
     const list = REFORM_IDS.filter(r => r !== this.pastReform);
@@ -1155,7 +1163,7 @@ export class Simulation {
   /** Stimmt ab und setzt um, was gewinnt. Das muss nicht dasselbe sein. */
   vote(id: ReformId): ReformId | null {
     if (!this.ballot.includes(id)) return null;
-    const winner = this.rnd() < VOTE_WINS ? id : this.ballot.find(r => r !== id)!;
+    const winner = this.setting.ministry || this.rnd() < VOTE_WINS ? id : this.ballot.find(r => r !== id)!;
     this.ballot = [];
     this.reform = winner;
     this.quarter.reform = winner;
@@ -1294,7 +1302,8 @@ export class Simulation {
       if ((this.day - 1) % (this.setting.shortage?.days ?? 1) === 0) this.refreshCandidates();
       if (!this.stressTarget && this.day % this.balance.ministerEvery === this.balance.ministerDay) {
         this.ministerIn = this.balance.ministerNotice;
-        this.announce('Hoher Besuch: Das Ministerium kommt zum Eröffnen. Was eröffnet wird, findet sich vor Ort.');
+        this.announce(this.setting.ministry ? 'Hoher Besuch: Das Ministerium besucht sich heute selbst. Es freut sich auf ein Kennenlernen.'
+          : 'Hoher Besuch: Das Ministerium kommt zum Eröffnen. Was eröffnet wird, findet sich vor Ort.');
         this.events.push({ type: 'minister' });
       }
       const next = DISEASE_IDS.find(id => this.diseaseDay(id) === this.day + 1);
@@ -1315,7 +1324,7 @@ export class Simulation {
   /** Ziele dieser Klinik mit aktuellem Stand */
   goals(): { kind: GoalKind; target: number; value: number; done: boolean }[] {
     const values: Record<GoalKind, number> = {
-      cured: this.cured, kassa: this.curedKassa, clean: this.cleanVisits, reputation: this.reputation, money: this.money,
+      cured: this.cured, kassa: this.curedKassa, clean: this.cleanVisits, reforms: this.reforms, reputation: this.reputation, money: this.money,
     };
     return (Object.entries(this.setting.goals) as [GoalKind, number][]).map(([kind, target]) =>
       ({ kind, target, value: values[kind], done: values[kind] >= target }));

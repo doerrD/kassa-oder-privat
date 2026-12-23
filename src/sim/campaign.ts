@@ -2,13 +2,13 @@ import { BALANCE, type DiseaseId, type Role } from './content';
 import { REFORM_IDS, REFORMS, type Law } from './reforms';
 
 /** Die Kliniken der Kampagne in Reihenfolge; 'free' ist das freie Spiel. Neue Kliniken hier ergänzen. */
-export const CAMPAIGN = ['kurpark', 'land', 'bezirk', 'schloss', 'landes'] as const;
+export const CAMPAIGN = ['kurpark', 'land', 'bezirk', 'schloss', 'landes', 'ministerium'] as const;
 export type CampaignId = (typeof CAMPAIGN)[number];
 export type ClinicId = CampaignId | 'free';
 
-/** cured: Geheilte, kassa: auf Kassa Geheilte, clean: Prüfbesuche ohne Beanstandung */
-export type GoalKind = 'cured' | 'kassa' | 'money' | 'reputation' | 'clean';
-export type Decor = 'tree' | 'hay' | 'car' | 'topiary' | 'crane';
+/** cured: Geheilte, kassa: auf Kassa Geheilte, clean: Prüfbesuche ohne Beanstandung, reforms: Quartale unter einer Reform */
+export type GoalKind = 'cured' | 'kassa' | 'money' | 'reputation' | 'clean' | 'reforms';
+export type Decor = 'tree' | 'hay' | 'car' | 'topiary' | 'crane' | 'files';
 
 export interface ClinicDef {
   name: string;
@@ -33,6 +33,8 @@ export interface ClinicDef {
   takeover: 'nothing' | 'practice' | 'hospital';
   /** Nachwuchsmangel: nur diese Bewerbungen, und neue erst nach so vielen Tagen */
   shortage?: { roles: Role[]; days: number };
+  /** Hier wird regiert: gewählt wird schon bei der Eröffnung, und die eigene Liste gewinnt immer */
+  ministry?: boolean;
   /** Durchsagen, die es nur hier gibt */
   lines: string[];
   lawn: number;
@@ -133,6 +135,26 @@ export const CLINICS: Record<ClinicId, ClinicDef> = {
       'Die Baukommission tagt heute. Und morgen. Eigentlich immer.',
     ],
     lawn: 0x9a9f84, tiles: [0xe6e0d2, 0xcfd9d8], decor: 'crane',
+  },
+  ministerium: {
+    name: 'Ministerium für Gesundheit und Wartung',
+    teaser: 'Jetzt machst du die Reformen. Und liegst darunter.',
+    briefing: 'Weil im Ministerium alle krank sind, wurde im Festsaal eine Ambulanz eingerichtet. Dein Vorgänger hat sie noch geplant, unter dem Schreibtisch.',
+    twist: 'Quartale dauern hier nur drei Tage, und jedes bringt eine neue Reform. Es gilt immer, was du versprichst. Ausreden auf die andere Partei entfallen.',
+    farewell: 'Du hast deine eigenen Reformen überlebt. Das ist in der Geschichte des Hauses noch nie vorgekommen und wird daher geprüft.',
+    goals: { reforms: 6, cured: 100, reputation: 80, money: 60000 }, gold: 20, silver: 24,
+    balance: { startMoney: 34000, quarterDays: 3, kassaFull: 10, kassaHalf: 17, kassaPerField: 4, transferBeds: 1, ministerDay: 5 },
+    diseases: { montagitis: 1, tabellenblick: 1, funkloch: 1, aufschieberitis: 3, egoblaehung: 6, passwortschwund: 8, bissverlust: 11 },
+    takeover: 'hospital',
+    ministry: true,
+    lines: [
+      'Die Arbeitsgruppe zur Verkürzung von Sitzungen tagt heute ganztägig.',
+      'Der Akt ist unterwegs. Er war schon in Ihrem Zimmer, Sie waren in Karenz.',
+      'Das Büro für Bürokratieabbau sucht vierzig neue Mitarbeitende.',
+      'Bitte sprechen Sie leiser. Im dritten Stock wird noch auf die Reform von 1987 gewartet.',
+      'Zuständig ist Zimmer 114. Zimmer 114 ist eine Tür.',
+    ],
+    lawn: 0x86a886, tiles: [0xefe6dc, 0xdccfc6], decor: 'files',
   },
 };
 

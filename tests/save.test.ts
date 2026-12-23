@@ -163,6 +163,13 @@ describe('Spielstand', () => {
     expect(() => deserialize(JSON.stringify(fake))).toThrow();
   });
 
+  it('lädt Spielstände aus der Zeit vor dem Ministerium', () => {
+    const d = JSON.parse(serialize(furnishedClinic(1)));
+    d.sim.version = 10;
+    delete d.sim.reforms;
+    expect(deserialize(JSON.stringify(d)).reforms).toBe(0);
+  });
+
   it('entschärft HTML in fremden Dateien', () => {
     const d = JSON.parse(serialize(furnishedClinic(1)));
     d.sim.staff[0].name = '<img src=x onerror="alert(1)">';

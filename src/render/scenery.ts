@@ -220,6 +220,26 @@ const DECOR: Record<Decor, (g: Graphics, n: number) => void> = {
     g.circle(0, -21, 13).fill(0x3f7a55).circle(0, -40, 9.5).fill(0x478660).circle(0, -54, 6).fill(0x519269);
     g.circle(-4, -25, 4).circle(-3, -43, 3).fill({ color: 0xffffff, alpha: 0.18 });
   },
+  // Aktentürme und Fahnen
+  files(g, n) {
+    if (n % 3 === 0) {
+      g.ellipse(5, 2, 12, 5).fill({ color: 0x33302b, alpha: 0.14 });
+      box(g, -0.16, -0.16, 0.32, 0.32, 6, 0xc9c0a8);
+      g.rect(-1.5, -92, 3, 88).fill(0xb8b2a6).stroke({ width: 0.8, color: INK }).circle(0, -94, 3).fill(0xf2c230).stroke({ width: 0.8, color: INK });
+      [0xc8452f, 0xfffaf0, 0xc8452f].forEach((c, i) => {
+        const y = -90 + i * 9;
+        g.moveTo(2, y).quadraticCurveTo(14, y - 5, 24, y).quadraticCurveTo(33, y + 4, 42, y).lineTo(42, y + 9).quadraticCurveTo(33, y + 13, 24, y + 9).quadraticCurveTo(14, y + 4, 2, y + 9).closePath().fill(c);
+      });
+      return;
+    }
+    g.ellipse(5, 3, 24, 9).fill({ color: 0x33302b, alpha: 0.14 });
+    const colors = [0xc9a25e, 0xfffaf0, 0x7c9a86, 0xfffaf0, 0xb5573c, 0xf0e3c4, 0x5b7fa6];
+    const high = 7 + (n * 5) % 9;
+    for (let i = 0; i < high; i++) {
+      const [dx, dy] = [(noise(n * 13 + i) - 0.5) * 0.12, (noise(n * 7 + i + 50) - 0.5) * 0.12];
+      box(g, -0.3 + dx, -0.24 + dy, 0.6, 0.48, 5, colors[(i + n) % colors.length], i * 5);
+    }
+  },
   crane(g, n) {
     if (n % 5) {
       // Absperrung statt Kran

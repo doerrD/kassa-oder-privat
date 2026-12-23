@@ -40,6 +40,7 @@ const GOALS: Record<GoalKind, (n: number) => string> = {
   money: n => `${euro(n)} auf dem Konto`,
   reputation: n => `Ruf von ${n} %`,
   clean: n => (n === 1 ? 'Einen Prüfbesuch ohne Beanstandung' : `${n} Prüfbesuche ohne Beanstandung`),
+  reforms: n => `${n} Reformen überstehen`,
 };
 const medal = (g: Grade) => `<span class="medal g${g}" role="img" aria-label="${GRADES[g]}">${'★'.repeat(g)}</span>`;
 const stars = (skill: number) => '★'.repeat(Math.max(1, Math.round(skill * 5))).padEnd(5, '☆');
@@ -232,7 +233,7 @@ export class Ui {
       <h2>${sim.clinic === 'free' ? 'Ziel' : sim.setting.name}</h2>
       ${sim.clinic === 'free' ? '' : `<p><small>${sim.won ? 'Ziele erreicht. Du bleibst freiwillig.' : 'Alle Ziele müssen gleichzeitig erfüllt sein.'}</small></p>`}
       <ul class="todo">
-        ${sim.goals().map(g => done(g.done, `${GOALS[g.kind](g.target)}${g.kind === 'cured' || g.kind === 'kassa' ? ` (${Math.min(g.value, g.target)})` : ''}`)).join('')}
+        ${sim.goals().map(g => done(g.done, `${GOALS[g.kind](g.target)}${g.kind === 'cured' || g.kind === 'kassa' || g.kind === 'reforms' ? ` (${Math.min(g.value, g.target)})` : ''}`)).join('')}
       </ul>
       ${sim.clinic === 'free' || sim.won ? '' : `<p class="chance">${this.chance(sim.clinic, sim.day)}</p>`}
       <h2>Es warten</h2>
@@ -297,7 +298,7 @@ export class Ui {
       : sim.visitIn > 0 ? 'Ein Prüfbesuch ist unterwegs.'
         : level < 40 ? 'Man hält deine Klinik für einen Tippfehler.'
           : level < 80 ? 'Jemand hat eine Mappe mit deinem Namen angelegt.' : 'Die Mappe liegt obenauf.';
-    return `<h2>Quartal ${sim.quarter.number}, Tag ${((sim.day - 1) % BALANCE.quarterDays) + 1} von ${BALANCE.quarterDays}</h2>
+    return `<h2>Quartal ${sim.quarter.number}, Tag ${((sim.day - 1) % sim.balance.quarterDays) + 1} von ${sim.balance.quarterDays}</h2>
       ${this.quota()}
       ${this.law()}
       <h2>Offene Bewilligungen</h2>
@@ -531,7 +532,7 @@ export class Ui {
     if (!d.open) d.showModal();
   }
   private startButtons = () => `
-    <button class="primary" data-do="campaign">Kampagne<small>Fünf Kliniken, fünf Arten von Überlastung. ${CAMPAIGN.filter(id => readProgress()[id]).length} von ${CAMPAIGN.length} geschafft.</small></button>
+    <button class="primary" data-do="campaign">Kampagne<small>Sechs Kliniken, sechs Arten von Überlastung. ${CAMPAIGN.filter(id => readProgress()[id]).length} von ${CAMPAIGN.length} geschafft.</small></button>
     <h3>Freies Spiel</h3>
     <button data-do="start" data-arg="furnished">Eingerichtete Klinik übernehmen<small>Alles steht, das Team ist da. Du musst nur noch eröffnen.</small></button>
     <button data-do="start" data-arg="empty">Leeres Gebäude<small>${euro(BALANCE.startMoney)} Startkapital und viel Zuversicht.</small></button>
@@ -616,7 +617,7 @@ export class Ui {
       <p>${CLINICS[id].name}, Tag ${sim.day}: ${sim.cured} Geheilte, ${euro(sim.money)}, Ruf ${Math.round(sim.reputation)}&nbsp;%.${grade < 3 ? ` Gold gibt es bis Tag ${CLINICS[id].gold}.` : ''}</p>
       <p class="remark">${CLINICS[id].farewell}</p>
       ${next ? `<button class="primary" data-do="briefing" data-arg="${next}">Nächste Versetzung<small>${CLINICS[next].name}</small></button>`
-        : `<p>${all.length === CAMPAIGN.length ? 'Das war die letzte Klinik. Alle fünf laufen jetzt, zumindest auf dem Papier.' : 'Das war die letzte Klinik der Kampagne.'}</p><button class="primary" data-do="campaign">Zur Kampagne</button>`}
+        : `<p>${all.length === CAMPAIGN.length ? 'Das war die letzte Klinik. Alle sechs laufen jetzt, zumindest auf dem Papier. Weiter oben gibt es nur noch den Balkon.' : 'Das war die letzte Klinik der Kampagne.'}</p><button class="primary" data-do="campaign">Zur Kampagne</button>`}
       <button data-do="dismiss">Hier weiter behandeln</button>`, true);
   }
   showQuarter(r: QuarterReport) {
@@ -667,14 +668,14 @@ export class Ui {
     if (!sim.ballot.length) return;
     const past = sim.pastReform === 'none' ? null : REFORMS[sim.pastReform];
     this.dialog(`<h2>Wahltag</h2>
-      ${past ? `<h3>Was wurde aus: ${past.name}?</h3><p>${past.fate}</p>` : '<p>Das Gesundheitssystem wird reformiert. Wie, entscheidet die Mehrheit. Wie lange, entscheidet das nächste Quartal.</p>'}
+      ${past ? `<h3>Was wurde aus: ${past.name}?</h3><p>${past.fate}</p>` : `<p>Das Gesundheitssystem wird reformiert. Wie, ${sim.setting.ministry ? 'entscheidest du' : 'entscheidet die Mehrheit'}. Wie lange, entscheidet das nächste Quartal.</p>`}
       <h3>Zur Wahl stehen</h3>
       ${sim.ballot.map(id => { const r = REFORMS[id]; return `<button data-do="vote" data-arg="${id}" style="border-left:7px solid ${hex(r.color)}"><b>${r.party}: ${r.name}</b><small>„${r.promise}“</small><small><b>Kleingedrucktes:</b> ${r.effect}</small></button>`; }).join('')}
-      <p class="remark">Deine Stimme zählt. Manchmal gewinnt trotzdem die andere Liste.</p>`, true);
+      <p class="remark">${sim.setting.ministry ? 'Hier gilt, was du versprichst. Es ist also deine Schuld.' : 'Deine Stimme zählt. Manchmal gewinnt trotzdem die andere Liste.'}</p>`, true);
   }
   private showElected(id: ReformId, mine: boolean) {
     const r = REFORMS[id];
-    this.dialog(`<h3>${mine ? 'Deine Liste hat gewonnen' : 'Es wurde die andere'}</h3>
+    this.dialog(`<h3>${this.host.sim.setting.ministry ? 'Per Erlass in Kraft' : mine ? 'Deine Liste hat gewonnen' : 'Es wurde die andere'}</h3>
       <h2>${r.name}</h2>
       <p>${mine ? `${r.party} setzt das Versprechen sofort um. Das hat alle überrascht, auch die Partei.` : `${r.party} regiert mit knapper Mehrheit und großer Erinnerungslücke.`}</p>
       <p>${r.effect}</p>
@@ -685,7 +686,7 @@ export class Ui {
     const { sim } = this.host;
     const plans = Object.keys(MINISTER_PLANS) as MinisterPlan[];
     this.dialog(`<h2>Hoher Besuch</h2>
-      <p>Das Ministerium kommt zum Eröffnen, mit Band, Schere und Fotograf. Während der Rede steht der Betrieb still. Was soll auf dem Foto zu sehen sein?</p>
+      <p>${sim.setting.ministry ? 'Das Ministerium besucht sich selbst' : 'Das Ministerium kommt zum Eröffnen'}, mit Band, Schere und Fotograf. Während der Rede steht der Betrieb still. Was soll auf dem Foto zu sehen sein?</p>
       ${plans.map(p => `<button data-do="plan" data-arg="${p}" ${p === 'borrow' && sim.money < sim.balance.bedRental ? 'disabled' : ''}>${MINISTER_PLANS[p].name}${p === 'borrow' ? ` (${euro(sim.balance.bedRental)})` : ''}<small>${MINISTER_PLANS[p].note}</small></button>`).join('')}`, true);
   }
   showPhoto({ outcome, room }: PhotoResult) {

@@ -108,6 +108,22 @@ describe('Kampagne', () => {
     expect(sim.candidates).toHaveLength(4);
   });
 
+  it('lässt im Ministerium von Beginn an und immer nach Wunsch regieren', () => {
+    for (let seed = 1; seed <= 15; seed++) {
+      const sim = campaignClinic(seed, 'ministerium');
+      sim.openClinic();
+      for (let n = 0; n < 3; n++) {
+        expect(sim.ballot).toHaveLength(2);
+        expect(sim.reforms).toBe(n);
+        const wish = sim.ballot[1];
+        expect(sim.vote(wish)).toBe(wish);
+        while (!sim.ballot.length) { sim.tick(); sim.money = 50_000; }
+        expect(sim.day).toBe(4 + n * 3);
+      }
+      expect(sim.goals().find(g => g.kind === 'reforms')).toMatchObject({ value: 3, target: 6, done: false });
+    }
+  });
+
   it('merkt sich Klinik und Zielstand im Spielstand', () => {
     const sim = campaignClinic(2, 'bezirk');
     sim.openClinic();
