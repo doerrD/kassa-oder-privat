@@ -1,0 +1,25 @@
+# Kassa oder Privat?
+
+Eine humorvolle Kliniksimulation im Browser (TypeScript, PixiJS, Vite).
+
+    npm install
+    npm run dev      # Entwicklung
+    npm test         # Simulation und Balancing
+    npm run build    # nach dist/
+
+## Aufbau
+
+- `src/sim/`: reine Spiellogik ohne Browser-Abhängigkeiten, zehn Schritte pro Spielsekunde
+  - `content.ts`: Räume, Krankheiten, Macken, Durchsagen, Preise und Balancing
+  - `campaign.ts`: Kliniken der Kampagne mit Zielen, Besonderheiten und abweichenden Werten
+  - `grid.ts`: Raster, Wände, Wegfindung
+  - `simulation.ts`: Patienten, Personal, Warteschlangen, Geld
+- `src/render/`: isometrische Darstellung, alle Figuren und Möbel werden im Code gezeichnet
+- `src/audio/`: Geräusche und Wartezimmermusik, vollständig im Browser erzeugt
+- `src/save.ts`: Spielstände im Browser und als Datei. Neue Zustände der Simulation gehören in `PLAIN_FIELDS`
+- `src/ui/`: Menüs als HTML über dem Spielfeld
+
+## Steuerung
+
+Ziehen oder WASD/Pfeiltasten verschiebt die Ansicht, das Mausrad zoomt. Ein Klick auf Figuren oder Räume zeigt Details.
+Leertaste pausiert, M schaltet den Ton aus und ein, Esc oder Rechtsklick bricht das Bauen ab.
