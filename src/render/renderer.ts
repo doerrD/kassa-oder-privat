@@ -1,17 +1,17 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { DISEASE_IDS, DISEASES, EGO_COMPLIMENTS, EGO_DONE, EGO_POP, EGO_PUMP, EGO_PUMPS, EGO_REMARKS, URGENCY, type LitterKind, type RoomType, type Urgency } from '../sim/content';
 import { BUILD_H, DIRS, H, W, type Door, type Rect } from '../sim/grid';
-import type { Agent, Patient, Room, Staff, SimEvent, Simulation } from '../sim/simulation';
+import { TICK, ticketOf, type Agent, type Patient, type Room, type Staff, type SimEvent, type Simulation } from '../sim/simulation';
 import { CELL_H, FOOT_Y, NECK_UP, NECK_Y, PeopleAtlas, type Face, type Pose } from './people';
 import { HALF_H, HALF_W, INK, isoX, isoY, noise, quad } from './iso';
-import { drawBin, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
+import { drawBin, drawGhost, drawVehicle, drawWetSign, LITTER, type Vehicle } from './props';
 import { drawFixtures, drawGround, drawRooms } from './scenery';
 
 export type Selection = { kind: 'patient' | 'staff' | 'room' | 'inspector' | 'bin'; id: number } | null;
 export interface Preview { rect: Rect; ok: boolean; doors: Door[] | null; hoverDoor: Door | null }
 
 interface View {
-  body: Sprite; mood: Sprite | null; tag: Sprite | null; form: Sprite | null; head: Sprite | null; quip: Text | null;
+  body: Sprite; mood: Sprite | null; tag: Sprite | null; form: Sprite | null; head: Sprite | null; quip: Text | null; ghost: Container | null;
   /** Höhe des Kopfs über Normalmaß */
   lift: number;
   flip: number; phase: number; ox: number; oy: number;
@@ -75,6 +75,7 @@ export class Renderer {
   private litterTextures!: Record<LitterKind, Texture>;
   private binTextures!: Texture[];
   private signTexture!: Texture;
+  private ghostTextures!: { kassa: Texture; private: Texture };
   /** Pfützen und Müll, unter allen Figuren */
   private dirt = new Container();
   private puddles = new Graphics();
@@ -143,6 +144,7 @@ export class Renderer {
     this.litterTextures = Object.fromEntries(Object.entries(LITTER).map(([kind, draw]) => [kind, texture(draw)])) as Record<LitterKind, Texture>;
     this.binTextures = [0, 1, 2, 3].map(level => texture(g => drawBin(g, level)));
     this.signTexture = texture(drawWetSign);
+    this.ghostTextures = { kassa: texture(g => drawGhost(g, false)), private: texture(g => drawGhost(g, true)) };
     this.dirt.addChild(this.puddles);
     this.world.addChild(this.ground, this.floor, this.dirt, this.marker, this.objects, this.overlay);
     this.overlay.addChild(this.bars, this.pointer, this.previewG);
@@ -230,6 +232,7 @@ export class Renderer {
     v.form?.destroy();
     v.head?.destroy();
     v.quip?.destroy();
+    v.ghost?.destroy({ children: true });
   }
 
   /** alpha: Anteil zwischen vorigem und aktuellem Simulationsschritt; dt: echte Sekunden */
@@ -259,7 +262,8 @@ export class Renderer {
     this.drawTraffic();
     for (const p of sim.patients.values()) {
       this.drawPatient(p, alpha, dt, moving);
-      if (p.disease === 'egoblaehung') this.drawEgo(sim, p);
+      if (p.outcome === 'died') this.drawGhostOf(sim, p, alpha);
+      else if (p.disease === 'egoblaehung') this.drawEgo(sim, p);
     }
     for (const s of sim.staff.values()) this.drawStaff(s, alpha, dt, moving);
     const boss = sim.inspector;
@@ -464,9 +468,10 @@ export class Renderer {
 
   private drawPatient(p: Patient, alpha: number, dt: number, moving: boolean) {
     const seated = p.seat >= 0 && p.tile === p.seat && p.next < 0;
-    const loose = p.state === 'leaving' || (p.state === 'queue' && p.seat < 0);
-    const key = PeopleAtlas.patientKey(p.outcome === 'cured' ? undefined : p.disease, p.isPrivate, p.look);
-    const v = this.place(p, key, seated ? 'sit' : 'stand', alpha, dt, moving, loose);
+    const died = p.outcome === 'died';
+    const loose = died ? p.seat < 0 : p.state === 'leaving' || (p.state === 'queue' && p.seat < 0);
+    const key = PeopleAtlas.patientKey(p.outcome === 'cured' || (died && p.disease === 'egoblaehung') ? undefined : p.disease, p.isPrivate, p.look);
+    const v = this.place(p, key, died ? 'blink' : seated ? 'sit' : 'stand', alpha, dt, moving, loose);
     const upset = p.outcome === 'angry' || (p.state === 'queue' && p.patience < 30);
     if (upset && !v.mood) {
       v.mood = new Sprite(this.angry);
@@ -501,6 +506,38 @@ export class Renderer {
       v.mood.position.set(v.body.x + 11, v.body.y - 56 - v.lift);
       v.mood.zIndex = v.body.zIndex;
     }
+  }
+
+  /** Kippt um, dann steigt der Geist samt Wartenummer nach oben. Allein aus der Restzeit berechnet, damit Pause und Laden stimmen. */
+  private drawGhostOf(sim: Simulation, p: Patient, alpha: number) {
+    const v = this.views.get(p.id)!;
+    const total = sim.balance.dyingTime;
+    const t = Math.max(0, total - p.slip - TICK * (1 - alpha));
+    if (v.head) v.head.visible = false;
+    v.lift = 0;
+    v.body.rotation = -v.flip * Math.min(1, t / 0.3) ** 2 * 1.45;
+    v.body.alpha *= clamp((total - t) / 0.8, 0, 1);
+
+    const k = clamp((t - 0.9) / (total - 0.9), 0, 1);
+    if (!v.ghost) {
+      const sprite = new Sprite(this.ghostTextures[p.isPrivate ? 'private' : 'kassa']);
+      const ticket = new Text({ text: String(ticketOf(p)), resolution: 4, anchor: 0.5, style: { fontFamily: 'Barlow Condensed', fontWeight: '600', fontSize: 10, fill: INK } });
+      ticket.position.set(17, -15.5);
+      v.ghost = new Container();
+      v.ghost.addChild(sprite, ticket);
+      this.overlay.addChild(v.ghost);
+    }
+    v.ghost.visible = k > 0;
+    v.ghost.alpha = 0.92 * Math.min(1, k * 8, (1 - k) * 5);
+    v.ghost.position.set(v.body.x + Math.sin(t * 2.2) * 7, v.body.y - 6 - k * 125);
+    v.ghost.rotation = Math.sin(t * 2.2 + 1) * 0.07;
+
+    if (!v.quip) {
+      v.quip = new Text({ text: '', resolution: 4, anchor: 0.5, style: { fontFamily: 'Barlow Condensed', fontWeight: '600', fontSize: 15, fill: INK } });
+      this.overlay.addChild(v.quip);
+    }
+    v.quip.visible = k > 0.12 && k < 0.88;
+    if (v.quip.visible) this.drawQuip(v.quip, p.thought, v.ghost.x, v.ghost.y, null);
   }
 
   /** Der Kopf bei Egoblähung sitzt als eigenes Bild auf dem Rumpf, damit er platzen kann */
@@ -583,7 +620,7 @@ export class Renderer {
       const body = new Sprite();
       body.anchor.set(0.5, FOOT_Y / CELL_H);
       this.objects.addChild(body);
-      v = { body, mood: null, tag: null, form: null, head: null, quip: null, lift: 0, flip: 1, phase: a.id % 2, ox: 0, oy: 0 };
+      v = { body, mood: null, tag: null, form: null, head: null, quip: null, ghost: null, lift: 0, flip: 1, phase: a.id % 2, ox: 0, oy: 0 };
       this.views.set(a.id, v);
     }
     const dx = a.x - a.px;

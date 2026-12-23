@@ -3,7 +3,7 @@
 export const CUES = [
   'gong', 'cash', 'cashBig', 'handshake', 'fax', 'stamp', 'reject', 'angry', 'oops',
   'build', 'demolish', 'hire', 'slam', 'inspect', 'paper', 'won', 'bankrupt', 'hum', 'pop', 'pump', 'plop',
-  'slip', 'sweep', 'grumble', 'toss',
+  'slip', 'sweep', 'grumble', 'toss', 'ghost',
 ] as const;
 export type Cue = (typeof CUES)[number];
 
@@ -200,6 +200,14 @@ const PLAYERS: Record<Cue, Player> = {
   toss(c, o, t) {
     hiss(c, o, { t, dur: 0.22, gain: 0.05, freq: 900, to: 2400, q: 1.5, attack: 0.08 });
     tone(c, o, { t: t + 0.42, dur: 0.12, freq: 410, to: 300, gain: 0.1, type: 'triangle' });
+  },
+  // dumpfer Plumps, dann geht es auf der Harfe nach oben
+  ghost(c, o, t) {
+    tone(c, o, { t: t + 0.12, dur: 0.22, freq: 120, to: 45, gain: 0.4 });
+    [262, 330, 392, 494, 523, 659, 784, 988].forEach((freq, i) => {
+      tone(c, o, { t: t + 1 + i * 0.13, dur: 0.9, freq, gain: 0.07, type: 'triangle', attack: 0.01 });
+      tone(c, o, { t: t + 1 + i * 0.13, dur: 0.5, freq: freq * 2, gain: 0.02, attack: 0.01 });
+    });
   },
   won(c, o, t) {
     [392, 494, 440, 587, 740, 784].forEach((freq, i) => {

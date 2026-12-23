@@ -238,6 +238,27 @@ export const IDLE_ANNOUNCEMENTS = [
   'Gefunden wurde ein linker Schuh. Der rechte möge sich bitte melden.',
 ];
 
+/** Letzte Worte der Geister. Die Pointe trifft immer das System, nie die Verstorbenen. */
+export const DEATH_QUIPS = [
+  'Jetzt wäre ich drangekommen.',
+  'Oben gibt es auch Nummern?',
+  'Endlich ein Termin.',
+  'Meine E-Card gilt hier nicht.',
+  'Hoffentlich ist das auf Kassa.',
+];
+export const DEATH_QUIPS_PRIVATE = [
+  'Ich hatte Einzelwolke gebucht.',
+  'Gibt es hier einen Primar?',
+  'Das melde ich der Versicherung.',
+  'Wo ist der Eingang für Private?',
+];
+/** {n}: Nummer der verstorbenen Person, {next}: die nächste */
+export const DEATH_ANNOUNCEMENTS = [
+  'Nummer {n}, bitte. Nummer {n}? … Nummer {next}.',
+  'Nummer {n} hat die Klinik auf dem Dienstweg nach oben verlassen.',
+  'Die Kontrolluntersuchung von Nummer {n} entfällt. Die Absage hätte 24 Stunden vorher erfolgen müssen.',
+];
+
 /** Ablauf in der Kränkungskammer, als Anteil der Behandlungsdauer */
 export const EGO_POP = 0.35;
 export const EGO_PUMP = 0.5;
@@ -327,7 +348,7 @@ export const RESIGNATIONS = [
   'hat gekündigt. Zum Abschied gab es einen Obstkorb. Er wurde abgelehnt.',
 ];
 
-export type Finding = 'tired' | 'wallet' | 'coincidence' | 'urgent' | 'crowd' | 'risk' | 'cake' | 'dirty';
+export type Finding = 'tired' | 'wallet' | 'coincidence' | 'urgent' | 'crowd' | 'risk' | 'cake' | 'dirty' | 'death';
 export const FINDINGS: Record<Finding, string> = {
   tired: 'Eine Fachkraft schläft im Stehen. Sie wurde für eine Garderobe gehalten.',
   wallet: 'Die Reihung erfolgt nach Geldbörsel. Auf Nachfrage hieß es, das sei Zufall.',
@@ -337,6 +358,7 @@ export const FINDINGS: Record<Finding, string> = {
   risk: 'Behandlungen ohne Bewilligung. Dass die Leute gesund sind, tut nichts zur Sache.',
   cake: 'Versuchte Beeinflussung durch eine Topfengolatsche. Sie war ausgezeichnet.',
   dirty: 'Am Boden lag so viel, dass der Prüfbericht zuerst für Müll gehalten und dann dazugelegt wurde.',
+  death: 'Jemand ist beim Warten verstorben. Beanstandet wird, dass die Wartenummer nicht zurückgegeben wurde.',
 };
 
 export const BALANCE = {
@@ -373,6 +395,12 @@ export const BALANCE = {
   wahlWilling: 0.4,
   /** Wartesekunden, bis sich der Zustand je Dringlichkeit verschlechtert */
   declineAfter: { 1: 90, 2: 75, 3: 65 } as Record<Urgency, number>,
+  /** so viele dringende Fälle nimmt das Nachbarspital je Quartal, danach wird gestorben */
+  transferBeds: 2,
+  deathReputation: 6,
+  attentionPerDeath: 20,
+  /** Sekunden vom Umkippen, bis der Geist oben ist */
+  dyingTime: 6,
   startMoney: 48000,
   /** Energie des Personals (0 bis 100), Veränderung pro Sekunde */
   drainWorking: 0.7,

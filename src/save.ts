@@ -31,6 +31,21 @@ export function deserialize(text: string): Simulation {
   return Simulation.load(sim);
 }
 
+const GENTLE = 'kassa-oder-privat:ohne-tod';
+/** Ohne Todesfälle spielen: gilt für alle Partien in diesem Browser */
+export function readGentle(): boolean {
+  try {
+    return localStorage.getItem(GENTLE) === '1';
+  } catch {
+    return false;
+  }
+}
+export function writeGentle(on: boolean) {
+  try {
+    localStorage.setItem(GENTLE, on ? '1' : '0');
+  } catch { /* Einstellung gilt dann nur für diese Partie */ }
+}
+
 const PROGRESS = 'kassa-oder-privat:campaign';
 /** hält den Fortschritt wenigstens bis zum Schließen, falls der Speicher gesperrt ist */
 let remembered: Progress = {};

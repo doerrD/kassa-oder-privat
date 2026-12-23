@@ -10,7 +10,7 @@ const MUSIC_GAIN = [0, 0.16, 0.4];
 /** so weit im Voraus wird Musik eingeplant (Sekunden) */
 const LOOKAHEAD = 0.6;
 /** gleiche Geräusche nicht öfter als alle … Sekunden, sonst rattert es bei 4× */
-const MIN_GAP: Partial<Record<Cue, number>> = { gong: 2, cash: 0.18, cashBig: 0.25, angry: 0.4, handshake: 0.5, hum: 8, pop: 0.3, grumble: 2, sweep: 1.2, toss: 0.3, slip: 0.5 };
+const MIN_GAP: Partial<Record<Cue, number>> = { gong: 2, cash: 0.18, cashBig: 0.25, angry: 0.4, handshake: 0.5, hum: 8, pop: 0.3, grumble: 2, sweep: 1.2, toss: 0.3, slip: 0.5, ghost: 1.5 };
 
 const freq = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 

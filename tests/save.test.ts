@@ -9,7 +9,7 @@ const run = (sim: Simulation, ticks: number) => {
 const state = (sim: Simulation) => JSON.stringify(sim.save());
 
 /** Zustände, die nicht gespeichert werden müssen: abgeleitet oder nur für die Darstellung */
-const DERIVED = ['hummers', 'grid', 'version', 'events', 'wahlOnly', 'stressTarget'];
+const DERIVED = ['hummers', 'grid', 'version', 'events', 'wahlOnly', 'stressTarget', 'mortal'];
 
 describe('Spielstand', () => {
   it('läuft nach dem Laden exakt gleich weiter, egal wann gespeichert wurde', () => {
@@ -111,6 +111,14 @@ describe('Spielstand', () => {
     expect(sim.litter.length).toBeGreaterThan(0);
     expect(sim.candidates.some(c => c.role === 'janitor')).toBe(true);
     expect(sim.cured).toBeGreaterThan(old.cured);
+  });
+
+  it('lädt Spielstände aus der Zeit vor den Todesfällen', () => {
+    const d = JSON.parse(serialize(furnishedClinic(1)));
+    d.sim.version = 6;
+    delete d.sim.deathCases;
+    delete d.sim.quarter.died;
+    expect(deserialize(JSON.stringify(d)).quarter.died).toBe(0);
   });
 
   it('entschärft HTML in fremden Dateien', () => {

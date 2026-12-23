@@ -4,7 +4,7 @@ import {
 } from '../sim/content';
 import { CAMPAIGN, CLINICS, gradeFor, GRADES, isUnlocked, type CampaignId, type GoalKind, type Grade } from '../sim/campaign';
 import type { Level, Sound } from '../audio/sound';
-import { readProgress, slotInfo, SLOTS, type SaveInfo, type Slot } from '../save';
+import { readProgress, slotInfo, SLOTS, writeGentle, type SaveInfo, type Slot } from '../save';
 import type { Selection } from '../render/renderer';
 import type { InspectionResult, Patient, QuarterReport, Simulation, Staff } from '../sim/simulation';
 
@@ -99,6 +99,10 @@ export class Ui {
       case 'voice':
         this.readAloud = !this.readAloud;
         if (!this.readAloud) window.speechSynthesis?.cancel();
+        break;
+      case 'gentle':
+        sim.mortal = !sim.mortal;
+        writeGentle(!sim.mortal);
         break;
       case 'reload': location.reload(); return;
       case 'menu': this.showStart(); break;
@@ -222,17 +226,30 @@ export class Ui {
       ${sim.clinic === 'free' || sim.won ? '' : `<p class="chance">${this.chance(sim.clinic, sim.day)}</p>`}
       <h2>Es warten</h2>
       <dl class="queues">${queues}</dl>
+      ${this.neighbour()}
       <h2>Sauberkeit</h2>
       ${this.cleanliness()}
       <h2>Wer kommt zuerst dran?</h2>
       ${(Object.keys(QUEUE_ORDERS) as QueueOrder[]).map(o => `<label class="switch"><input type="radio" name="order" data-do="order" data-arg="${o}" ${sim.order === o ? 'checked' : ''}>
         <span>${QUEUE_ORDERS[o].name}<small>${QUEUE_ORDERS[o].note}</small></span></label>`).join('')}
+      <h2>Nachbarspital</h2>
+      <label class="switch"><input type="checkbox" data-do="gentle" ${sim.mortal ? '' : 'checked'}>
+        <span>Ohne Todesfälle<small>Das Nachbarspital findet dann immer noch ein Bett.</small></span></label>
       <h2>Lautsprecher</h2>
       ${this.levels('effects', 'Geräusche')}
       ${this.levels('music', 'Musik')}
       <label class="switch"><input type="checkbox" data-do="voice" ${this.readAloud ? 'checked' : ''}>
         <span>Durchsagen vorlesen<small>Mit der Stimme deines Browsers.</small></span></label>
       <p><small>Laufende Kosten: ${euro(sim.dailyCosts())} pro Tag</small></p>`;
+  }
+
+  /** Warnung, bevor es ernst wird */
+  private neighbour(): string {
+    const { sim } = this.host;
+    if (!sim.mortal) return '';
+    const n = sim.transferBeds;
+    return `<p><small>${n ? `Das Nachbarspital nimmt dieses Quartal noch ${n === 1 ? 'einen dringenden Fall' : `${n} dringende Fälle`}.`
+      : '<b>Das Nachbarspital ist voll.</b> Wer dringend ist und zu lange wartet, stirbt.'}</small></p>`;
   }
 
   private cleanliness(): string {
@@ -366,7 +383,7 @@ export class Ui {
       const p = sim.patients.get(sel.id);
       if (p) {
         const d = DISEASES[p.disease];
-        const status = p.state === 'leaving' ? (p.outcome === 'cured' ? 'Geheilt, geht nach Hause' : 'Verlässt die Klinik')
+        const status = p.outcome === 'died' ? 'Verstorben. Verlässt die Klinik nach oben' : p.state === 'leaving' ? (p.outcome === 'cured' ? 'Geheilt, geht nach Hause' : 'Verlässt die Klinik')
           : p.state === 'queue' ? `Wartet auf: ${ROOMS[p.need].name}` : `In Behandlung: ${ROOMS[p.need].name}`;
         body = `<h2>${p.name}</h2>
           <p><span class="badge ${p.isPrivate ? 'private' : ''}">${p.isPrivate ? 'Zusatzversichert' : 'Kassa'}</span></p>
@@ -374,9 +391,9 @@ export class Ui {
           <blockquote>„${p.thought}“</blockquote>
           <p>${status}</p>
           ${p.state === 'leaving' ? '' : `<p class="who"><img src="${this.host.portrait(d.room)}" alt="">Zuständig: ${ROOMS[d.room].name}${sim.rooms.some(r => r.type === d.room) ? '' : ' (fehlt)'}</p>`}
-          <p>${p.triaged ? `<span class="urgency" style="--c:${hex(URGENCY[p.urgency].color)}"></span><b>${URGENCY[p.urgency].name}</b><br><small>${URGENCY[p.urgency].note}</small>` : 'Dringlichkeit: wird am Empfang geschätzt'}</p>
+          ${p.outcome === 'died' ? '' : `<p>${p.triaged ? `<span class="urgency" style="--c:${hex(URGENCY[p.urgency].color)}"></span><b>${URGENCY[p.urgency].name}</b><br><small>${URGENCY[p.urgency].note}</small>` : 'Dringlichkeit: wird am Empfang geschätzt'}</p>`}
           ${p.approval === 'pending' && p.state === 'queue' ? `<p><b>Bewilligung offen</b><br><small>${this.applicationStatus(p)}</small></p>` : ''}
-          <label>Geduld <meter min="0" max="100" low="30" high="60" optimum="100" value="${Math.max(0, Math.round(p.patience))}"></meter></label>`;
+          ${p.outcome === 'died' ? '' : `<label>Geduld <meter min="0" max="100" low="30" high="60" optimum="100" value="${Math.max(0, Math.round(p.patience))}"></meter></label>`}`;
         if (p.approval === 'pending' && p.state === 'queue') actions = this.approvalButtons(p) + actions;
       }
     } else if (sel?.kind === 'staff') {
@@ -571,7 +588,8 @@ export class Ui {
       <i class="${cls}" style="--w:${((n ?? 0) / Math.max(1, kassa ?? 0, priv ?? 0)) * 100}%"></i><b>${days(n)}</b></div>`;
     const row = (label: string, value: string) => `<dt>${label}</dt><dd>${value}</dd>`;
     let remark = 'Ein unauffälliges Quartal. Bitte fragen Sie nicht nach.';
-    if (r.quit > 1) remark = 'Die Personalkosten sind gesunken. Das Personal auch, nämlich um mehrere Personen.';
+    if (r.died) remark = 'Verstorbene werden gebeten, offene Termine selbst abzusagen. Andernfalls wird eine Ausfallgebühr verrechnet.';
+    else if (r.quit > 1) remark = 'Die Personalkosten sind gesunken. Das Personal auch, nämlich um mehrere Personen.';
     else if (kassa !== null && priv !== null && kassa > priv * 1.5) remark = 'Die Wartezeiten unterscheiden sich. Die Klinikleitung sieht keinen Zusammenhang.';
     else if (r.transferred > 2) remark = 'Mehrere dringende Fälle wurden verlegt. Die Statistik fühlt sich dadurch deutlich besser.';
     else if (r.priced > r.cured) remark = 'Die meisten wurden durch die Preisliste geheilt. Zumindest kamen sie nicht wieder.';
@@ -585,7 +603,7 @@ export class Ui {
         ${row('Personal und Betrieb', euro(-r.costs))}${r.fines ? row(r.fines > 0 ? 'Prüfbesuche und Mehlspeisen' : 'Prämie für brave Kliniken', euro(-r.fines)) : ''}${row('<b>Ergebnis ohne Umbauten</b>', `<b>${euro(profit)}</b>`)}
         ${r.unpaid ? row('Wegen Limit nicht bezahlt', euro(r.unpaid)) : ''}${r.denied ? row('Ohne Bewilligung nicht bezahlt', euro(r.denied)) : ''}</dl>
       <h3>Menschen</h3>
-      <dl>${row('Geheilt', String(r.cured))}${row('Vor Wut gegangen', String(r.angry))}${row('An der Preisliste gescheitert', String(r.priced))}${row('Als dringend verlegt', String(r.transferred))}${r.quit ? row('Personal, das gekündigt hat', String(r.quit)) : ''}${r.swept ? row('Müll vom Boden aufgelesen', `${r.swept} Stück`) : ''}</dl>
+      <dl>${row('Geheilt', String(r.cured))}${row('Vor Wut gegangen', String(r.angry))}${row('An der Preisliste gescheitert', String(r.priced))}${row('Als dringend verlegt', String(r.transferred))}${r.died ? row('Beim Warten verstorben', String(r.died)) : ''}${r.quit ? row('Personal, das gekündigt hat', String(r.quit)) : ''}${r.swept ? row('Müll vom Boden aufgelesen', `${r.swept} Stück`) : ''}</dl>
       <p class="remark">${remark}</p>
       <button class="primary" data-do="dismiss">Zur Kenntnis genommen</button>`, true);
   }

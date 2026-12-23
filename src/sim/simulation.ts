@@ -1,5 +1,5 @@
 import {
-  BALANCE, BREAK_RULES, EGO_STEPS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS,
+  BALANCE, BREAK_RULES, DEATH_ANNOUNCEMENTS, DEATH_QUIPS, DEATH_QUIPS_PRIVATE, EGO_STEPS, REJECTIONS, RESIGNATIONS, DISEASES, DISEASE_IDS, FIRST_NAMES, IDLE_ANNOUNCEMENTS,
   JANITOR_GRUMBLES, JANITOR_RESTS, JANITOR_WET, LAST_NAMES, LITTER_KINDS, ROLES, ROOMS, TRAITS,
   type ApprovalRule, type BreakRule, type DiseaseId, type Finding, type LitterKind, type QueueOrder, type Role, type RoomMode, type RoomType, type Urgency,
 } from './content';
@@ -23,7 +23,7 @@ export interface Agent {
   next: number;
   target: number;
   look: number;
-  /** liegt noch so viele Sekunden am Boden */
+  /** liegt noch so viele Sekunden am Boden; bei Verstorbenen die Zeit, bis der Geist oben ist */
   slip: number;
 }
 
@@ -59,7 +59,7 @@ export interface Patient extends Agent {
   thought: string;
   /** Sekunden, bis wieder etwas weggeworfen wird */
   trashIn: number;
-  outcome: 'cured' | 'failed' | 'angry' | 'priced' | 'transferred' | null;
+  outcome: 'cured' | 'failed' | 'angry' | 'priced' | 'transferred' | 'died' | null;
 }
 
 export interface Candidate {
@@ -145,6 +145,7 @@ export interface QuarterReport {
   angry: number;
   priced: number;
   transferred: number;
+  died: number;
   /** Kündigungen */
   quit: number;
   /** vom Boden aufgelesen */
@@ -156,11 +157,11 @@ export interface QuarterReport {
 }
 const newQuarter = (number: number): QuarterReport => ({
   number, fromKassa: 0, fromWahl: 0, fromInsurance: 0, costs: 0, fines: 0, denied: 0, kassaCases: 0, unpaid: 0,
-  cured: 0, angry: 0, priced: 0, transferred: 0, quit: 0, swept: 0, waitKassa: 0, waitPrivate: 0, countKassa: 0, countPrivate: 0,
+  cured: 0, angry: 0, priced: 0, transferred: 0, died: 0, quit: 0, swept: 0, waitKassa: 0, waitPrivate: 0, countKassa: 0, countPrivate: 0,
 });
 
 /** Anlässe für Geräusche; was davon wie klingt, entscheidet src/audio */
-export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop' | 'slip' | 'sweep' | 'grumble';
+export type SimCue = 'cash' | 'cashBig' | 'handshake' | 'stamp' | 'reject' | 'angry' | 'oops' | 'slam' | 'inspect' | 'pop' | 'pump' | 'plop' | 'slip' | 'sweep' | 'grumble' | 'ghost';
 
 export type SimEvent =
   | { type: 'cue'; cue: SimCue }
@@ -175,12 +176,12 @@ export type SimEvent =
 
 export type BuildResult = { ok: true } | { ok: false; reason: string };
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 /** Felder, die unverändert in den Spielstand wandern. Neue Zustände hier ergänzen. */
 const PLAIN_FIELDS = [
   'money', 'reputation', 'day', 'dayTime', 'open', 'over', 'won', 'cured', 'lost', 'order', 'quarter',
   'approvalRule', 'breakRule', 'attention', 'visitIn', 'candidates', 'queues', 'nextId', 'seed', 'spawnIn', 'assignIn',
-  'announceIn', 'clock', 'freeSeats', 'skips', 'riskCases', 'clinic', 'curedKassa', 'cleanVisits',
+  'announceIn', 'clock', 'freeSeats', 'skips', 'riskCases', 'deathCases', 'clinic', 'curedKassa', 'cleanVisits',
   'litter', 'bins', 'wet',
 ] as const;
 
@@ -213,6 +214,11 @@ function migrate(d: Record<string, any>) {
     for (const s of d.staff) Object.assign(s, { slip: 0, chore: 0, work: 0, lean: 0, thought: '' });
     for (const p of d.patients) Object.assign(p, { slip: 0, trashIn: BALANCE.trashMin });
     if (d.inspector) d.inspector.slip = 0;
+  }
+  if (d.version === 6) {
+    d.version = 7;
+    d.deathCases = 0;
+    d.quarter.died = 0;
   }
 }
 const freshStaff = () => ({ energy: 100, strain: 0, breakSeat: -1, sendBreak: false, quitting: false, chore: 0, work: 0, lean: 0, thought: '' });
@@ -255,6 +261,8 @@ export class Simulation {
   version = 0;
   /** hält im Stresstest konstant so viele Patienten, ohne Geldsorgen */
   stressTarget = 0;
+  /** Einstellung der Spielenden, nicht Teil des Spielstands: false heißt, das Nachbarspital hat immer Platz */
+  mortal = true;
 
   private nextId = 1;
   private seed: number;
@@ -271,6 +279,7 @@ export class Simulation {
   /** Aktenlage seit dem letzten Prüfbesuch */
   private skips = 0;
   private riskCases = 0;
+  private deathCases = 0;
 
   constructor(seed = 1, public clinic: ClinicId = 'free') {
     this.seed = seed;
@@ -685,7 +694,8 @@ export class Simulation {
   }
 
   private leave(p: Patient, outcome: Patient['outcome'], thought: string) {
-    this.releaseSeat(p);
+    // Verstorbene behalten ihren Platz, bis sie ihn nicht mehr brauchen
+    if (outcome !== 'died') this.releaseSeat(p);
     const q = this.quarter;
     if (outcome && outcome !== 'failed') q[outcome]++;
     if (p.isPrivate) { q.waitPrivate += p.waited; q.countPrivate++; }
@@ -980,6 +990,7 @@ export class Simulation {
   private closeInspection(i: Inspector) {
     if (this.skips >= 8) i.findings.add('coincidence');
     if (this.riskCases) i.findings.add('risk');
+    if (this.deathCases && this.mortal) i.findings.add('death');
     const findings = [...i.findings];
     // die Mehlspeise lässt genau eine Beanstandung vergessen
     if (i.cake === 'accepted') findings.shift();
@@ -991,6 +1002,7 @@ export class Simulation {
     this.changeReputation(findings.length ? -2.5 * findings.length : 4);
     this.skips = 0;
     this.riskCases = 0;
+    this.deathCases = 0;
     i.leaving = true;
     i.target = EXIT;
     this.events.push({ type: 'inspection', result: { findings, fine, bonus, cake: i.cake } });
@@ -1160,6 +1172,14 @@ export class Simulation {
   }
 
   private updatePatient(p: Patient, dt: number) {
+    if (p.outcome === 'died') {
+      p.px = p.x;
+      p.py = p.y;
+      if ((p.slip -= dt) > 0) return;
+      this.releaseSeat(p);
+      this.patients.delete(p.id);
+      return;
+    }
     if (p.state === 'queue') {
       if (p.need !== 'reception') {
         if (p.seat < 0 && this.freeSeats.length) {
@@ -1217,10 +1237,37 @@ export class Simulation {
       p.thought = 'Beim Reinkommen ging es mir noch besser.';
       return;
     }
+    if (this.mortal && !this.transferBeds) {
+      this.die(p);
+      return;
+    }
     this.lost++;
     this.changeReputation(-3);
-    this.warn('transfer', 'Ein dringender Fall wurde verlegt. Das andere Spital hat einen schöneren Gang zum Warten.');
+    if (this.mortal && this.transferBeds === 1) this.announce('Das Nachbarspital ist bis Quartalsende voll. Dringende Fälle sind ab sofort selbst zu behandeln. So war das ursprünglich auch gedacht.');
+    else this.warn('transfer', 'Ein dringender Fall wurde verlegt. Das andere Spital hat einen schöneren Gang zum Warten.');
     this.giveUp(p, 'transferred', 'Verlegt!', 'Man bringt mich in ein anderes Spital. Dort fange ich wieder hinten an.');
+  }
+
+  /** So viele dringende Fälle nimmt das Nachbarspital in diesem Quartal noch */
+  get transferBeds(): number {
+    return Math.max(0, this.balance.transferBeds - this.quarter.transferred);
+  }
+
+  /** Zu lange gewartet, und das Nachbarspital ist voll */
+  private die(p: Patient) {
+    this.lost++;
+    this.deathCases++;
+    this.changeReputation(-this.balance.deathReputation);
+    if (!this.inspector) this.attention += this.balance.attentionPerDeath;
+    const q = this.queues[p.need];
+    q.splice(q.indexOf(p.id), 1);
+    this.leave(p, 'died', this.pick(p.isPrivate ? DEATH_QUIPS_PRIVATE : DEATH_QUIPS));
+    p.slip = this.balance.dyingTime;
+    this.events.push({ type: 'cue', cue: 'ghost' });
+    const n = ticketOf(p);
+    this.remind('death', 12, () => this.announce(p.approval === 'pending'
+      ? `Für Nummer ${n} ist soeben die Bewilligung eingetroffen.`
+      : this.pick(DEATH_ANNOUNCEMENTS).replaceAll('{n}', String(n)).replaceAll('{next}', String(n + 1))));
   }
 
   private giveUp(p: Patient, outcome: Patient['outcome'], shout: string, thought: string) {
@@ -1459,6 +1506,9 @@ export class Simulation {
     this.events.push({ type: 'float', x: p.x, y: p.y, text: amount ? `+${euro(amount)}` : free, tone: amount ? 'good' : 'bad', cue: amount >= 700 ? 'cashBig' : amount ? 'cash' : 'handshake' });
   }
 }
+
+/** Wartenummer auf dem Zettel */
+export const ticketOf = (p: Patient) => (p.id % 98) + 1;
 
 /** 0 = fit, 1 = völlig erschöpft */
 const tiredness = (s: Staff) => Math.max(0, 1 - s.energy / BALANCE.tiredBelow);

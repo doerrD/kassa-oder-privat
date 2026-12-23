@@ -6,7 +6,7 @@ import './ui/style.css';
 import { Sound } from './audio/sound';
 import { Renderer, type Preview, type Selection } from './render/renderer';
 import { ROOMS, type RoomType } from './sim/content';
-import { addProgress, deserialize, keepPrevious, progressIn, readSlot, removeSlot, serialize, writeSlot, type Slot } from './save';
+import { addProgress, deserialize, keepPrevious, progressIn, readGentle, readSlot, removeSlot, serialize, writeSlot, type Slot } from './save';
 import type { CampaignId } from './sim/campaign';
 import { DIRS, type Door, type Rect } from './sim/grid';
 import { campaignClinic, furnishedClinic, stressClinic } from './sim/presets';
@@ -73,6 +73,7 @@ class Game implements UiHost {
     this.cancelBuild();
     this.selection = null;
     this.sim = sim;
+    sim.mortal = !readGentle();
     this.playing = true;
     this.autosaveIn = AUTOSAVE_SECONDS;
     this.speed = 1;

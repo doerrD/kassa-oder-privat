@@ -113,3 +113,23 @@ export function drawVehicle(g: Graphics, kind: Vehicle, color: number) {
   for (const x of [-0.48, 0.48]) wheel(g, x, 0.44);
   for (const y of [-0.28, 0.28]) g.ellipse(isoX(0.84, y), isoY(0.84, y) - 11, 2.4, 3).fill(0xfff1b8);
 }
+
+/** Geist mit Wartenummer, Ursprung unten in der Mitte; Zusatzversicherte reisen auf der eigenen Wolke */
+export function drawGhost(g: Graphics, isPrivate: boolean) {
+  if (isPrivate) {
+    const puffs = [[-15, 0, 7], [-6, 3, 8], [5, 3, 8], [15, 0, 7]];
+    for (const [x, y, r] of puffs) g.circle(x, y, r + 1.4).fill(INK);
+    for (const [x, y, r] of puffs) g.circle(x, y, r).fill(0xffffff);
+  }
+  g.moveTo(-11, -2).lineTo(-11, -26).bezierCurveTo(-11, -43, 11, -43, 11, -26).lineTo(11, -2)
+    .quadraticCurveTo(7.5, -8, 4, -2).quadraticCurveTo(0, 4, -4, -2).quadraticCurveTo(-7.5, -8, -11, -2).closePath()
+    .fill(0xf4f8fa).stroke({ width: 1.4, color: INK, join: 'round' });
+  // zufrieden geschlossene Augen und ein kleines Lächeln
+  g.moveTo(-5, -26).quadraticCurveTo(-3, -23.5, -1, -26).moveTo(4, -26).quadraticCurveTo(6, -23.5, 8, -26)
+    .moveTo(-1, -20).quadraticCurveTo(1.5, -17.5, 4, -20).stroke({ width: 1.4, color: INK, cap: 'round' });
+  for (const [width, color] of [[3.6, INK], [1.8, 0xf2c230]]) g.ellipse(0, -44, 8, 2.6).stroke({ width, color });
+  if (isPrivate) g.poly([1, -13, -5, -16, -5, -10]).poly([1, -13, 7, -16, 7, -10]).fill(0xf2c230).stroke({ width: 1, color: INK, join: 'round' });
+  // der Zettel, um den es die ganze Zeit ging
+  g.rect(10.5, -22, 13, 13).fill(0xfffaf0).stroke({ width: 1.2, color: INK });
+  g.circle(11, -15, 2.4).fill(0xf4f8fa).stroke({ width: 1.2, color: INK });
+}

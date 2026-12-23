@@ -264,6 +264,52 @@ describe('Betrieb', () => {
     expect(p.outcome).toBe('transferred');
   });
 
+  describe('wenn das Nachbarspital voll ist', () => {
+    const overdue = (mortal = true) => {
+      const sim = furnishedClinic(1);
+      sim.mortal = mortal;
+      for (const s of [...sim.staff.values()]) sim.fire(s.id);
+      const list = waiting(sim, ...Array.from({ length: 3 }, () => ({ isPrivate: false, urgency: 3 as const })));
+      return { sim, list };
+    };
+
+    it('sterben dringende Fälle, geben ihren Platz frei und verschwinden', () => {
+      const { sim, list } = overdue();
+      const seats = sim['freeSeats'].length;
+      const attention = sim.attention;
+      run(sim, 66);
+      expect(list.map(p => p.outcome)).toEqual(['transferred', 'transferred', 'died']);
+      expect(sim.quarter).toMatchObject({ transferred: 2, died: 1 });
+      expect(sim.reputation).toBe(BALANCE.startReputation - 2 * 3 - BALANCE.deathReputation);
+      expect(sim.attention).toBe(attention + BALANCE.attentionPerDeath);
+      expect(sim.queues.gp).toEqual([]);
+      // mitten im Sterben umgebaut und gespeichert
+      sim.sell(sim.rooms.find(r => r.type === 'gp')!.id);
+      const copy = Simulation.load(structuredClone(sim.save()));
+      for (const s of [sim, copy]) {
+        run(s, BALANCE.dyingTime);
+        expect(s.patients.has(list[2].id)).toBe(false);
+        expect(s['freeSeats'].length).toBe(seats);
+      }
+    });
+
+    it('wird mit der Einstellung „Ohne Todesfälle“ trotzdem verlegt', () => {
+      const { sim, list } = overdue(false);
+      run(sim, 66);
+      expect(list.map(p => p.outcome)).toEqual(['transferred', 'transferred', 'transferred']);
+    });
+
+    it('beanstandet das der nächste Prüfbesuch genau einmal', () => {
+      const { sim } = overdue();
+      run(sim, 66);
+      sim.open = true;
+      sim['startInspection']();
+      for (let i = 0; i < 3000 && !sim.events.some(e => e.type === 'inspection'); i++) sim.tick();
+      expect(sim.events.flatMap(e => (e.type === 'inspection' ? e.result.findings : []))).toContain('death');
+      expect(sim['deathCases']).toBe(0);
+    });
+  });
+
   it('deckelt Kassenleistungen pro Quartal und liefert stimmige Berichte', () => {
     const sim = furnishedClinic(4);
     sim.money = 500_000;
