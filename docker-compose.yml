@@ -1,7 +1,8 @@
 # „Kassa oder Privat?“ hinter Traefik: in Portainer als Stack einfügen.
 #
 # Variablen (in Portainer unter „Environment variables“ setzen oder die Vorgaben lassen):
-#   KASSA_VERSION           Image-Version aus registry.intern.doerr.io     (Vorgabe: latest)
+#   KASSA_REGISTRY          Adresse der Docker-Registry                    (Pflicht, keine Vorgabe)
+#   KASSA_VERSION           Image-Version aus der Registry                 (Vorgabe: latest)
 #   KASSA_HOST              Domain des Spiels                              (Vorgabe: kassa.intern.doerr.io)
 #   TRAEFIK_NETWORK         bestehendes Docker-Netzwerk von Traefik        (Vorgabe: proxy)
 #   TRAEFIK_ENTRYPOINT      HTTPS-Entrypoint                               (Vorgabe: websecure)
@@ -10,7 +11,7 @@
 
 services:
   kassa-oder-privat:
-    image: registry.intern.doerr.io/kassa-oder-privat:${KASSA_VERSION:-latest}
+    image: ${KASSA_REGISTRY:?Adresse der Docker-Registry fehlt}/kassa-oder-privat:${KASSA_VERSION:-latest}
     restart: unless-stopped
     networks:
       - proxy

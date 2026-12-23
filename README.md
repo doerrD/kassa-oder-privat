@@ -29,8 +29,8 @@ Leertaste pausiert, M schaltet den Ton aus und ein, Esc oder Rechtsklick bricht 
 
     npm run release
 
-Das baut `registry.intern.doerr.io/kassa-oder-privat` (nginx mit den fertigen Dateien) und lädt es mit der Version
+Das baut das Image `kassa-oder-privat` (nginx mit den fertigen Dateien) und lädt es mit der Version
 aus `package.json` und als `latest` in die lokale Registry. Für eine neue Version vorher `version` in `package.json` erhöhen.
 
-Zum Starten `docker-compose.yml` in Portainer als Stack einfügen. Traefik übernimmt HTTPS. Domain, Netzwerk, Entrypoints,
+Zum Starten `docker-compose.yml` in Portainer als Stack einfügen und `KASSA_REGISTRY` auf die Adresse der Registry setzen. Traefik übernimmt HTTPS. Domain, Netzwerk, Entrypoints,
 Cert-Resolver und Image-Version lassen sich als Umgebungsvariablen setzen, siehe Kommentar oben in der Datei.
