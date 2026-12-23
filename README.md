@@ -23,3 +23,13 @@ Eine humorvolle Kliniksimulation im Browser (TypeScript, PixiJS, Vite).
 
 Ziehen oder WASD/Pfeiltasten verschiebt die Ansicht, das Mausrad zoomt. Ein Klick auf Figuren oder Räume zeigt Details.
 Leertaste pausiert, M schaltet den Ton aus und ein, Esc oder Rechtsklick bricht das Bauen ab.
+
+## Veröffentlichen (Docker)
+
+    npm run release
+
+Das baut `registry.intern.doerr.io/kassa-oder-privat` (nginx mit den fertigen Dateien) und lädt es mit der Version
+aus `package.json` und als `latest` in die lokale Registry. Für eine neue Version vorher `version` in `package.json` erhöhen.
+
+Zum Starten `docker-compose.yml` in Portainer als Stack einfügen. Traefik übernimmt HTTPS. Domain, Netzwerk, Entrypoints,
+Cert-Resolver und Image-Version lassen sich als Umgebungsvariablen setzen, siehe Kommentar oben in der Datei.

@@ -1,0 +1,35 @@
+# „Kassa oder Privat?“ hinter Traefik: in Portainer als Stack einfügen.
+#
+# Variablen (in Portainer unter „Environment variables“ setzen oder die Vorgaben lassen):
+#   KASSA_VERSION           Image-Version aus registry.intern.doerr.io     (Vorgabe: latest)
+#   KASSA_HOST              Domain des Spiels                              (Vorgabe: kassa.intern.doerr.io)
+#   TRAEFIK_NETWORK         bestehendes Docker-Netzwerk von Traefik        (Vorgabe: proxy)
+#   TRAEFIK_ENTRYPOINT      HTTPS-Entrypoint                               (Vorgabe: websecure)
+#   TRAEFIK_HTTP_ENTRYPOINT HTTP-Entrypoint, leitet auf HTTPS um            (Vorgabe: web)
+#   TRAEFIK_CERTRESOLVER    Zertifikats-Resolver                           (Vorgabe: le)
+
+services:
+  kassa-oder-privat:
+    image: registry.intern.doerr.io/kassa-oder-privat:${KASSA_VERSION:-latest}
+    restart: unless-stopped
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-proxy}
+      - traefik.http.routers.kassa-oder-privat.rule=Host(`${KASSA_HOST:-kassa.intern.doerr.io}`)
+      - traefik.http.routers.kassa-oder-privat.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.kassa-oder-privat.tls=true
+      - traefik.http.routers.kassa-oder-privat.tls.certresolver=${TRAEFIK_CERTRESOLVER:-le}
+      - traefik.http.services.kassa-oder-privat.loadbalancer.server.port=80
+      # http:// würde sonst bei Traefik mit 404 enden, daher weiter auf https://.
+      - traefik.http.routers.kassa-oder-privat-http.rule=Host(`${KASSA_HOST:-kassa.intern.doerr.io}`)
+      - traefik.http.routers.kassa-oder-privat-http.entrypoints=${TRAEFIK_HTTP_ENTRYPOINT:-web}
+      - traefik.http.routers.kassa-oder-privat-http.middlewares=kassa-oder-privat-https
+      - traefik.http.middlewares.kassa-oder-privat-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.kassa-oder-privat-https.redirectscheme.permanent=true
+
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:-proxy}

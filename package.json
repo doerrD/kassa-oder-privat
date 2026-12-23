@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "release": "node scripts/docker-release.mjs",
     "test": "vitest run"
   },
   "dependencies": {
