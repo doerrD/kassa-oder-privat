@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import {
   APPROVAL_RULES, BALANCE, BREAK_RULES, CLEANLINESS, DISEASE_IDS, DISEASES, FINDINGS, QUEUE_ORDERS, ROLES, ROOM_MODES, ROOM_ORDER, ROOMS, URGENCY,
   type ApprovalRule, type BreakRule, type QueueOrder, type Role, type RoomMode, type RoomType,
@@ -504,7 +505,8 @@ export class Ui {
       ${playing ? '<button class="primary" data-do="dismiss">Weiterspielen</button>' : ''}
       ${auto ? `<button class="primary" data-do="load" data-arg="auto">Letzte Partie fortsetzen<small>${this.describe(auto)}</small></button>` : ''}
       <button data-do="saves">${playing && !sim.stressTarget ? 'Speichern und laden' : 'Spielstand laden'}</button>
-      <h3>Neue Klinik</h3>${this.startButtons()}`);
+      <h3>Neue Klinik</h3>${this.startButtons()}
+      <p><small>Version ${version}</small></p>`);
   }
 
   private showCampaign() {
