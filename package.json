@@ -1,11 +1,12 @@
 {
   "name": "kassa-oder-privat",
   "private": true,
+  "license": "MIT",
   "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build --base=./",
     "preview": "vite preview",
     "release": "node scripts/docker-release.mjs",
     "test": "vitest run"

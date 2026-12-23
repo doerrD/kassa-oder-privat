@@ -543,6 +543,7 @@ export class Ui {
     const auto = playing ? null : slotInfo('auto');
     this.dialog(`<h2>Kassa oder Privat?</h2>
       <p>Willkommen in der Klinikleitung. Dein Vorgänger ist auf unbestimmte Zeit im Wartezimmer.</p>
+      <p class="remark cramped">Dieses Wartezimmer ist sehr klein. Bitte nehmen Sie an einem Computer mit Maus Platz, dort sieht man auch, wer vor einem dran ist.</p>
       ${playing ? '<button class="primary" data-do="dismiss">Weiterspielen</button>' : ''}
       ${auto ? `<button class="primary" data-do="load" data-arg="auto">Letzte Partie fortsetzen<small>${this.describe(auto)}</small></button>` : ''}
       <button data-do="saves">${playing && !sim.stressTarget ? 'Speichern und laden' : 'Spielstand laden'}</button>
