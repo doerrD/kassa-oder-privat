@@ -3,7 +3,7 @@
 # Variablen (in Portainer unter „Environment variables“ setzen oder die Vorgaben lassen):
 #   KASSA_REGISTRY          Adresse der Docker-Registry                    (Pflicht, keine Vorgabe)
 #   KASSA_VERSION           Image-Version aus der Registry                 (Vorgabe: latest)
-#   KASSA_HOST              Domain des Spiels                              (Vorgabe: kassa.intern.doerr.io)
+#   KASSA_HOST              Domain des Spiels                              (Pflicht, keine Vorgabe)
 #   TRAEFIK_NETWORK         bestehendes Docker-Netzwerk von Traefik        (Vorgabe: proxy)
 #   TRAEFIK_ENTRYPOINT      HTTPS-Entrypoint                               (Vorgabe: websecure)
 #   TRAEFIK_HTTP_ENTRYPOINT HTTP-Entrypoint, leitet auf HTTPS um            (Vorgabe: web)
@@ -18,13 +18,13 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-proxy}
-      - traefik.http.routers.kassa-oder-privat.rule=Host(`${KASSA_HOST:-kassa.intern.doerr.io}`)
+      - traefik.http.routers.kassa-oder-privat.rule=Host(`${KASSA_HOST:?Domain des Spiels fehlt}`)
       - traefik.http.routers.kassa-oder-privat.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.kassa-oder-privat.tls=true
       - traefik.http.routers.kassa-oder-privat.tls.certresolver=${TRAEFIK_CERTRESOLVER:-le}
       - traefik.http.services.kassa-oder-privat.loadbalancer.server.port=80
       # http:// würde sonst bei Traefik mit 404 enden, daher weiter auf https://.
-      - traefik.http.routers.kassa-oder-privat-http.rule=Host(`${KASSA_HOST:-kassa.intern.doerr.io}`)
+      - traefik.http.routers.kassa-oder-privat-http.rule=Host(`${KASSA_HOST:?Domain des Spiels fehlt}`)
       - traefik.http.routers.kassa-oder-privat-http.entrypoints=${TRAEFIK_HTTP_ENTRYPOINT:-web}
       - traefik.http.routers.kassa-oder-privat-http.middlewares=kassa-oder-privat-https
       - traefik.http.middlewares.kassa-oder-privat-https.redirectscheme.scheme=https
